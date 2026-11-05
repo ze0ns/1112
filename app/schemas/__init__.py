@@ -1,0 +1,59 @@
+"""Pydantic v2 схемы API: единственный формат ввода и вывода."""
+
+from app.schemas.attachment import AttachmentRead
+from app.schemas.auth import MeResponse, TokenResponse
+from app.schemas.category import CategoryCreate, CategoryRead, CategoryUpdate
+from app.schemas.common import (
+    ErrorResponse,
+    Page,
+    normalize_email,
+    public_attributes,
+    with_secret_flag,
+)
+from app.schemas.config import (
+    LDAPConfigRead,
+    LDAPConfigUpdate,
+    SMTPConfigRead,
+    SMTPConfigUpdate,
+    SMTPTestRequest,
+)
+from app.schemas.employee import EmployeeRead, EmployeeShort
+from app.schemas.message import MessageCreate, MessageRead
+from app.schemas.ticket import (
+    LogRead,
+    TicketCreate,
+    TicketDetail,
+    TicketRead,
+)
+from app.schemas.user import UserCreate, UserRead, UserShort, UserUpdate
+
+__all__ = [
+    "AttachmentRead",
+    "CategoryCreate",
+    "CategoryRead",
+    "CategoryUpdate",
+    "EmployeeRead",
+    "EmployeeShort",
+    "ErrorResponse",
+    "LDAPConfigRead",
+    "LDAPConfigUpdate",
+    "LogRead",
+    "MeResponse",
+    "MessageCreate",
+    "MessageRead",
+    "Page",
+    "SMTPConfigRead",
+    "SMTPConfigUpdate",
+    "SMTPTestRequest",
+    "TicketCreate",
+    "TicketDetail",
+    "TicketRead",
+    "TokenResponse",
+    "UserCreate",
+    "UserRead",
+    "UserShort",
+    "UserUpdate",
+    "normalize_email",
+    "public_attributes",
+    "with_secret_flag",
+]

@@ -1,0 +1,85 @@
+"""Схемы тикетов."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.infrastructure.db.models.enums import TicketAction, TicketStatus
+from app.schemas.attachment import AttachmentRead
+from app.schemas.category import CategoryRead
+from app.schemas.employee import EmployeeShort
+from app.schemas.message import MessageRead
+from app.schemas.user import UserShort
+
+MIN_SUBJECT_LENGTH = 3
+MAX_SUBJECT_LENGTH = 200  # размер колонки tickets.subject
+MAX_DESCRIPTION_LENGTH = 10000
+
+
+def _reject_blank(value: str, message: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(message)
+    return cleaned
+
+
+class TicketCreate(BaseModel):
+    """JSON/`multipart`-часть создания тикета; файл идёт отдельным полем формы."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str = Field(min_length=MIN_SUBJECT_LENGTH, max_length=MAX_SUBJECT_LENGTH)
+    description: str = Field(min_length=1, max_length=MAX_DESCRIPTION_LENGTH)
+    category_id: UUID
+
+    @field_validator("subject")
+    @classmethod
+    def _strip_subject(cls, value: str) -> str:
+        return _reject_blank(value, "Тема не может быть пустой")
+
+    @field_validator("description")
+    @classmethod
+    def _strip_description(cls, value: str) -> str:
+        return _reject_blank(value, "Описание не может быть пустым")
+
+
+class TicketRead(BaseModel):
+    """Пункт списка: связей достаточно, истории нет."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    subject: str
+    status: TicketStatus
+    category: CategoryRead
+    employee: EmployeeShort
+    assignee: UserShort | None = None
+    created_at: datetime
+    updated_at: datetime
+    closed_at: datetime | None = None
+
+
+class LogRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    action: TicketAction
+    text: str
+    created_at: datetime
+
+
+class TicketDetail(TicketRead):
+    """Карточка тикета.
+
+    Поля ``messages``/``logs``/``attachments`` идут из ``get_detail``: у модели
+    эти коллекции объявлены как ``lazy="raise"``, поэтому сериализация пункта
+    списка (``TicketRead``) обязана остаться на этом классе, иначе будет ошибка.
+    """
+
+    description: str
+    messages: list[MessageRead] = []
+    logs: list[LogRead] = []
+    attachments: list[AttachmentRead] = []
