@@ -1,0 +1,111 @@
+"""Рабочее место ИТ-отдела: пул заявок, взятие в работу, закрытие, ответы.
+
+Доступ — ``require_staff`` (инженер или администратор): заявитель получает 403 и
+не видит чужие заявки. Ответы уведомлений ставятся после коммита сервиса.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Query
+
+from app.api.deps import (
+    StaffDep,
+    TicketMessagingDep,
+    TicketQueriesDep,
+    TicketWorkflowDep,
+)
+from app.core.pagination import PageParams
+from app.infrastructure.db.models import Ticket, TicketStatus
+from app.schemas import (
+    MessageCreate,
+    MessageRead,
+    Page,
+    TicketDetail,
+    TicketRead,
+)
+from app.services import notifications
+
+router = APIRouter(prefix="/api/workspace", tags=["workspace"])
+
+StatusFilter = Annotated[TicketStatus | None, Query(alias="status")]
+
+
+@router.get("/tickets", response_model=Page[TicketRead], summary="Общий пул заявок")
+async def list_pool(
+    principal: StaffDep,
+    queries: TicketQueriesDep,
+    status: StatusFilter = None,
+    mine: bool = False,
+    unassigned: bool = False,
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> Page[TicketRead]:
+    params = PageParams(page=page, size=size)
+    items, total = await queries.list_workspace(
+        status,
+        params.page,
+        params.size,
+        assignee_id=principal.id if mine else None,
+        unassigned_only=unassigned,
+    )
+    return Page[TicketRead].build(
+        [TicketRead.model_validate(item) for item in items], total, params
+    )
+
+
+@router.get("/tickets/{ticket_id}", response_model=TicketDetail, summary="Карточка заявки")
+async def get_ticket(
+    ticket_id: UUID,
+    principal: StaffDep,
+    queries: TicketQueriesDep,
+) -> Ticket:
+    return await queries.get_workspace(ticket_id)
+
+
+@router.post("/tickets/{ticket_id}/take", response_model=TicketDetail, summary="Взять в работу")
+async def take_ticket(
+    ticket_id: UUID,
+    principal: StaffDep,
+    workflow: TicketWorkflowDep,
+    background_tasks: BackgroundTasks,
+) -> Ticket:
+    ticket = await workflow.take(principal, ticket_id)
+    notifications.schedule_status_changed(
+        background_tasks, ticket.id, TicketStatus.NEW, TicketStatus.IN_PROGRESS
+    )
+    return ticket
+
+
+@router.post("/tickets/{ticket_id}/close", response_model=TicketDetail, summary="Закрыть заявку")
+async def close_ticket(
+    ticket_id: UUID,
+    principal: StaffDep,
+    workflow: TicketWorkflowDep,
+    background_tasks: BackgroundTasks,
+) -> Ticket:
+    ticket = await workflow.close(principal, ticket_id)
+    notifications.schedule_status_changed(
+        background_tasks, ticket.id, TicketStatus.IN_PROGRESS, TicketStatus.CLOSED
+    )
+    return ticket
+
+
+@router.post(
+    "/tickets/{ticket_id}/messages",
+    response_model=MessageRead,
+    status_code=201,
+    summary="Ответ исполнителя",
+)
+async def answer(
+    ticket_id: UUID,
+    data: MessageCreate,
+    principal: StaffDep,
+    messaging: TicketMessagingDep,
+    background_tasks: BackgroundTasks,
+) -> MessageRead:
+    message = await messaging.add_user_message(principal, ticket_id, data)
+    notifications.schedule_message(background_tasks, ticket_id, message.id)
+    return MessageRead.model_validate(message)

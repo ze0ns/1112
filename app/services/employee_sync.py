@@ -65,6 +65,16 @@ class EmployeeSyncService:
         self._employees = employees
         self._configs = configs
 
+    async def list_directory(
+        self, q: str | None = None, page: int = 1, size: int = 20
+    ) -> tuple[list[Employee], int]:
+        """Страница справочника для админ-панели.
+
+        Чтение живёт здесь же, потому что этот сервис — владелец справочника:
+        он его создаёт и обновляет по данным каталога.
+        """
+        return await self._employees.list(q, page, size)
+
     async def sync_all(self) -> SyncResult:
         """Один проход каталога. Исключение = никаких записей в БД."""
         ldap_config = await self._connection_data()

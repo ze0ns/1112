@@ -1,9 +1,13 @@
-"""FastAPI authorization dependencies.
+"""HTTP-зависимости: сессия, принципал, роли и провайдеры сервисов.
 
-``get_current_principal`` verifies the JWT **and** re-reads the account from the
-database. The ``Principal`` handed to routes is built from the database row, not
-from token claims, so deactivating an account or demoting an admin takes effect
-on the very next request — a stolen or stale token cannot keep working.
+``get_current_principal`` проверяет JWT **и** перечитывает учётную запись из
+базы. ``Principal`` маршруту отдаётся собранным из строки БД, а не из claims:
+так деактивация аккаунта или понижение администратора применяются со следующего
+же запроса, и украденный или устаревший токен не продолжает работать.
+
+Провайдеры сервисов — единственное место, где «сессия + репозитории» собираются
+в сервис: маршруты не конструируют зависимости сами, а тесты могут переопределить
+одну точку.
 """
 
 from __future__ import annotations
@@ -35,12 +39,16 @@ from app.infrastructure.repositories.users import UserRepository
 from app.infrastructure.storage.local import LocalFileStorage
 from app.services.auth import AuthService, principal_for_employee, principal_for_user
 from app.services.categories import CategoryService
+from app.services.employee_sync import EmployeeSyncService
+from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
 from app.services.tickets.messaging import TicketMessageService
 from app.services.tickets.queries import TicketQueryService
+from app.services.tickets.workflow import TicketWorkflowService
+from app.services.users import UserService
 
-# auto_error=False: FastAPI's default raises HTTPException(403) for a missing
-# header, while the contract requires 401 with WWW-Authenticate: Bearer.
+# auto_error=False: по умолчанию FastAPI отдаёт 403 на отсутствующий заголовок,
+# а контракт требует 401 + WWW-Authenticate: Bearer.
 bearer_scheme = HTTPBearer(auto_error=False, description="JWT access token")
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -50,7 +58,7 @@ async def get_current_principal(
     session: SessionDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)] = None,
 ) -> Principal:
-    """Return the authenticated principal, or raise ``Unauthorized``/``Forbidden``."""
+    """Вернуть принципала или поднять ``Unauthorized``/``Forbidden``."""
     if credentials is None or not credentials.credentials:
         raise Unauthorized("Требуется Bearer-токен")
 
@@ -69,33 +77,33 @@ async def get_current_principal(
             raise Forbidden("Учётная запись сотрудника отключена")
         return principal_for_employee(employee)
 
-    user = await session.get(User, token.id)
-    if user is None:
+    account = await session.get(User, token.id)
+    if account is None:
         raise Unauthorized("Учётная запись не найдена")
-    if not user.is_active:
+    if not account.is_active:
         raise Forbidden("Учётная запись отключена")
-    return principal_for_user(user)
+    return principal_for_user(account)
 
 
 PrincipalDep = Annotated[Principal, Depends(get_current_principal)]
 
 
 async def require_employee(principal: PrincipalDep) -> Principal:
-    """AD employee working via SSO — requester side only."""
+    """Сотрудник из AD, работающий через SSO — контур заявителя."""
     if principal.kind != "employee":
         raise Forbidden("Доступно только сотрудникам-заявителям")
     return principal
 
 
 async def require_staff(principal: PrincipalDep) -> Principal:
-    """Local account (engineer or admin) — workspace side."""
+    """Локальная учётная запись (инженер или администратор) — рабочее место."""
     if principal.kind != "user":
         raise Forbidden("Требуется учётная запись ИТ-отдела")
     return principal
 
 
 async def require_admin(principal: Annotated[Principal, Depends(require_staff)]) -> Principal:
-    """Local administrator only."""
+    """Только локальный администратор."""
     if not principal.is_admin:
         raise Forbidden("Требуется права администратора")
     return principal
@@ -105,16 +113,12 @@ EmployeeDep = Annotated[Principal, Depends(require_employee)]
 StaffDep = Annotated[Principal, Depends(require_staff)]
 AdminDep = Annotated[Principal, Depends(require_admin)]
 
-
-# -- провайдеры сервисов --------------------------------------------------
-# Маршруты не собирают сервисы сами: здесь единственное место, где
-# «сессия + репозитории» превращаются в сервис.
-
+# -- провайдеры сервисов ---------------------------------------------------
 _storage: LocalFileStorage | None = None
 
 
 def get_storage() -> LocalFileStorage:
-    """Общий экземпляр хранилища: он не имеет состояния, только настройки."""
+    """Общий экземпляр хранилища: состояния нет, только настройки."""
     global _storage
     if _storage is None:
         _storage = LocalFileStorage(settings.upload_dir, max_size=settings.max_upload_size)
@@ -135,12 +139,24 @@ def get_category_service(session: SessionDep) -> CategoryService:
     return CategoryService(session, CategoryRepository(session))
 
 
+def get_user_service(session: SessionDep) -> UserService:
+    return UserService(session, UserRepository(session))
+
+
+def get_settings_service(session: SessionDep) -> SettingsService:
+    return SettingsService(session, ConfigRepository(session))
+
+
+def get_employee_sync(session: SessionDep) -> EmployeeSyncService:
+    return EmployeeSyncService(session, EmployeeRepository(session), ConfigRepository(session))
+
+
 def get_ticket_queries(session: SessionDep) -> TicketQueryService:
     return TicketQueryService(TicketRepository(session), AttachmentRepository(session))
 
 
 def get_ticket_creation(session: SessionDep, storage: LocalFileStorageDep) -> TicketCreationService:
-    """Хранилище приходит как зависимость: переопределение в тестах действует
+    """Хранилище приходит зависимостью: переопределение в тестах действует
     и на сервис создания, а не только на маршруты."""
     return TicketCreationService(
         session,
@@ -162,10 +178,23 @@ def get_ticket_messaging(session: SessionDep) -> TicketMessageService:
     )
 
 
+def get_ticket_workflow(session: SessionDep) -> TicketWorkflowService:
+    return TicketWorkflowService(
+        session,
+        TicketRepository(session),
+        LogRepository(session),
+        UserRepository(session),
+    )
+
+
 LocalFileStorageDep = Annotated[LocalFileStorage, Depends(get_storage)]
 StorageDep = LocalFileStorageDep
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
+EmployeeSyncDep = Annotated[EmployeeSyncService, Depends(get_employee_sync)]
 TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
 TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]
 TicketMessagingDep = Annotated[TicketMessageService, Depends(get_ticket_messaging)]
+TicketWorkflowDep = Annotated[TicketWorkflowService, Depends(get_ticket_workflow)]

@@ -65,9 +65,17 @@ class TestCategoryCreate:
         created = await categories.create(CategoryCreate(name="Печать", description="   "))
         assert created.description is None
 
-    async def test_blank_name_is_rejected(self, categories: CategoryService, commits) -> None:
+    def test_blank_name_is_rejected_by_the_schema(self) -> None:
+        """Пробельное имя — ошибка ввода (422 на HTTP), а не конфликт (409)."""
+        with pytest.raises(ValidationError, match="Название не может быть пустым"):
+            CategoryCreate(name="   ")
+
+    async def test_blank_name_is_still_caught_by_the_service(
+        self, categories: CategoryService, commits
+    ) -> None:
+        """Оборона второго эшелона: вызов, минуя схему (CLI, миграции данных)."""
         with pytest.raises(Conflict, match="не может быть пустым"):
-            await categories.create(CategoryCreate(name="   "))
+            await categories.create(CategoryCreate.model_construct(name="   ", is_active=True))
         assert commits["count"] == 0
 
     async def test_duplicate_name_conflicts(
@@ -173,8 +181,14 @@ class TestCategoryListAndUpdate:
         self, categories: CategoryService, category_factory
     ) -> None:
         category = await category_factory(name="Норм")
+
+        with pytest.raises(ValidationError, match="Название не может быть пустым"):
+            CategoryUpdate(name="   ")
+
         with pytest.raises(Conflict, match="не может быть пустым"):
-            await categories.update(category.id, CategoryUpdate.model_validate({"name": "   "}))
+            await categories.update(
+                category.id, CategoryUpdate.model_construct(name="   ", is_active=None)
+            )
 
 
 class TestCategorySoftDelete:

@@ -16,6 +16,8 @@ from app.schemas.config import (
     SMTPConfigRead,
     SMTPConfigUpdate,
     SMTPTestRequest,
+    SMTPTestResult,
+    SyncAccepted,
 )
 from app.schemas.employee import EmployeeRead, EmployeeShort
 from app.schemas.message import MessageCreate, MessageRead
@@ -45,6 +47,7 @@ __all__ = [
     "SMTPConfigRead",
     "SMTPConfigUpdate",
     "SMTPTestRequest",
+    "SMTPTestResult",
     "TicketCreate",
     "TicketDetail",
     "TicketRead",
@@ -52,6 +55,7 @@ __all__ = [
     "UserCreate",
     "UserRead",
     "UserShort",
+    "SyncAccepted",
     "UserUpdate",
     "normalize_email",
     "public_attributes",

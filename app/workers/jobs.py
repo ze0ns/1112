@@ -21,9 +21,11 @@ from app.core.logging import get_logger
 from app.infrastructure.db.models import Employee, Ticket, TicketMessage, User
 from app.infrastructure.db.session import SessionFactory
 from app.infrastructure.repositories.configs import ConfigRepository
+from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.tickets import TicketRepository
 from app.infrastructure.smtp.client import SMTPClient, SMTPConfigData
+from app.services.employee_sync import EmployeeSyncService
 from app.services.settings import smtp_data_from_model
 
 logger = get_logger(__name__)
@@ -267,3 +269,22 @@ async def send_status_changed(ticket_id: str, old: str, new: str) -> None:
         if settings is None:
             return
         await _deliver(settings, status_changed_mail(ticket, old, new))
+
+
+async def run_employee_sync() -> None:
+    """Синхронизация справочника в фоне: своя сессия, наружу не бросаем.
+
+    ``sync_and_record`` сам откатывает транзакцию и записывает причину сбоя в
+    ``ad_configuration`` — админ увидит её в интерфейсе, а фоновая задача не
+    должна ронять воркер Starlette.
+    """
+    async with SessionFactory() as session:
+        service = EmployeeSyncService(
+            session, EmployeeRepository(session), ConfigRepository(session)
+        )
+        try:
+            result = await service.sync_and_record()
+        except Exception as exc:  # noqa: BLE001 - статус уже записан сервисом
+            logger.warning("background AD sync failed: %s", type(exc).__name__)
+            return
+        logger.info("background AD sync finished: %s", result.as_dict())

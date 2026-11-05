@@ -135,3 +135,18 @@ class SMTPTestRequest(BaseModel):
         if not normalized:
             raise ValueError("Укажите адрес получателя тестового письма")
         return normalized
+
+
+class SMTPTestResult(BaseModel):
+    """Результат синхронной проверки SMTP."""
+
+    status: str = "sent"
+    to: str
+    message_id: str | None = None
+
+
+class SyncAccepted(BaseModel):
+    """Синхронизация AD ушла в фон: 202 без ожидания обхода каталога."""
+
+    status: str = "scheduled"
+    detail: str = "Синхронизация запущена, следите за последним статусом в этом разделе"
