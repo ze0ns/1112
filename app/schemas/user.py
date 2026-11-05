@@ -38,6 +38,12 @@ class UserCreate(BaseModel):
     email: str | None = Field(default=None, max_length=255)
     role: UserRole = UserRole.ENGINEER
 
+    @field_validator("login", mode="before")
+    @classmethod
+    def _trim_login(cls, value: object) -> object:
+        """Пробелы по краям — артефакт вставки из буфера, а не часть логина."""
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("login")
     @classmethod
     def _lowercase_login(cls, value: str) -> str:
