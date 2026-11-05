@@ -40,6 +40,9 @@ include = ["app*"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# Alembic revisions are generated code: single-line column definitions and
+# quote style come from the engine, reformatting them only creates diff noise.
+extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
