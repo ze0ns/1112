@@ -118,12 +118,13 @@ _storage: LocalFileStorage | None = None
 
 
 def get_storage() -> LocalFileStorage:
-    """Общий экземпляр хранилища: состояния нет, только настройки."""
-    global _storage
-    if _storage is None:
-        _storage = LocalFileStorage(settings.upload_dir, max_size=settings.max_upload_size)
-        _storage.ensure_root()
-    return _storage
+    """Хранилище без кэша: объект не имеет состояния, пути читаются из настроек.
+
+    Кэширование сделало бы ``UPLOAD_DIR`` неизменяемым после первого запроса —
+    это ломает и тесты, и перезапуск с другой конфигурацией. Каталог создаётся
+    при записи (в ``save``), а при старте — один раз в lifespan.
+    """
+    return LocalFileStorage(settings.upload_dir, max_size=settings.max_upload_size)
 
 
 def get_auth_service(session: SessionDep) -> AuthService:

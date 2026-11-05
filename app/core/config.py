@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     app_secret_key: str = Field(min_length=16)
 
     upload_dir: Path = Path("var/uploads")
+    #: Каталог собранных страниц интерфейса (шаги 25-27); читается при каждом
+    #: запросе, чтобы тесты могли подменить его без пересборки приложения.
+    frontend_dir: Path = Path("frontend")
     max_upload_size: int = Field(default=10 * 1024 * 1024, gt=0)
 
     sso_header: str = "X-Remote-User"

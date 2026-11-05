@@ -1,25 +1,145 @@
-"""FastAPI application entry point."""
+"""Точка входа: маршруты, обработка ошибок, health checks и раздача интерфейса.
+
+Здесь единственный раз собираются сквозные правила HTTP:
+
+* все API — под ``/api`` (агрегатор ``app.api.router``);
+* ``DomainError`` -> ``{"detail": "..."}``, 401 обязательно с ``WWW-Authenticate``;
+* ошибка, до которой не дошёл ни один обработчик, не утаскивает внутренние
+  сообщения к пользователю: 500 с нейтральным текстом, трейс — только в лог;
+* OpenAPI и docs выключены в production;
+* таблицы не создаются: схема приходит из миграций Alembic.
+"""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api.deps import get_storage
+from app.api.router import api_router
 from app.core.config import settings
-from app.core.logging import setup_logging
+from app.core.exceptions import NotFound, register_error_handlers
+from app.core.logging import get_logger, setup_logging
+from app.infrastructure.db.session import check_database, engine
+
+logger = get_logger(__name__)
+
+APP_TITLE = "Helpdesk API"
+APP_VERSION = "0.1.0"
+
+#: Страницы интерфейса: путь URL -> файл внутри ``frontend/``.
+PAGES: dict[str, str] = {
+    "/": "index.html",
+    "/workspace/login": "workspace/login.html",
+    "/workspace": "workspace/index.html",
+    "/workspace/config": "workspace/admin.html",
+}
+
+#: Разрешённые заголовки CORS — только те, что реально использует фронтенд.
+CORS_ALLOW_HEADERS = ("Authorization", "Content-Type")
+CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+
+
+def is_production() -> bool:
+    return settings.environment.strip().lower() == "production"
+
+
+def _page_file(relative: str) -> Path:
+    """Путь к странице. Каталог читается при запросе, а не при импорте."""
+    root = settings.frontend_dir.resolve()
+    candidate = (root / relative).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        raise NotFound("Страница не найдена")
+    return candidate
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+    """Подготовить каталог загрузок и освобождать пул при остановке."""
+    storage = get_storage()
+    storage.ensure_root()
+    logger.info(
+        "helpdesk started: env=%s uploads=%s frontend=%s",
+        settings.environment,
+        storage.root,
+        settings.frontend_dir,
+    )
+    try:
+        yield
+    finally:
+        await engine.dispose()
+        logger.info("database pool disposed")
+
+
+def create_app() -> FastAPI:
+    """Собрать приложение. Вызывается один раз при импорте модуля."""
+    production = is_production()
+    application = FastAPI(
+        title=APP_TITLE,
+        version=APP_VERSION,
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
+        lifespan=lifespan,
+    )
+    register_error_handlers(application)
+
+    @application.exception_handler(Exception)
+    async def _unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Внутренняя ошибка сервера, обратитесь в ИТ-отдел"},
+        )
+
+    origins = settings.cors_origins_list
+    if origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_credentials=True,
+            allow_methods=list(CORS_ALLOW_METHODS),
+            allow_headers=list(CORS_ALLOW_HEADERS),
+        )
+
+    application.include_router(api_router)
+
+    @application.get("/healthz", tags=["health"], summary="Жив ли процесс")
+    async def healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @application.get("/healthz/db", tags=["health"], summary="Доступна ли база")
+    async def healthz_db() -> JSONResponse:
+        try:
+            reachable = await check_database()
+        except Exception:  # noqa: BLE001 - проба не должна ронять probe
+            logger.warning("database probe failed", exc_info=True)
+            reachable = False
+        if not reachable:
+            return JSONResponse(status_code=503, content={"detail": "База данных недоступна"})
+        return JSONResponse(status_code=200, content={"status": "ok", "database": "reachable"})
+
+    def _register_page(path: str, filename: str) -> None:
+        @application.get(path, tags=["ui"], include_in_schema=False, summary=f"Страница {path}")
+        async def _page() -> FileResponse:
+            return FileResponse(_page_file(filename))
+
+    for path, filename in PAGES.items():
+        _register_page(path, filename)
+
+    application.mount(
+        "/static",
+        StaticFiles(directory=settings.frontend_dir / "static", check_dir=False),
+        name="static",
+    )
+    return application
+
 
 setup_logging()
-
-_is_production = settings.environment == "production"
-
-app = FastAPI(
-    title="Helpdesk API",
-    version="0.1.0",
-    docs_url=None if _is_production else "/docs",
-    redoc_url=None if _is_production else "/redoc",
-    openapi_url=None if _is_production else "/openapi.json",
-)
-
-
-@app.get("/healthz", tags=["health"], summary="Liveness probe")
-async def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+app = create_app()
