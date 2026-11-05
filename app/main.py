@@ -133,11 +133,12 @@ def create_app() -> FastAPI:
     for path, filename in PAGES.items():
         _register_page(path, filename)
 
-    application.mount(
-        "/static",
-        StaticFiles(directory=settings.frontend_dir / "static", check_dir=False),
-        name="static",
-    )
+    # Два каталога статики: /static (стили, картинки) и /assets (скрипты
+    # страниц). Монтируем только существующие, иначе StaticFiles отвечает 500.
+    for mount_name in ("static", "assets"):
+        directory = settings.frontend_dir / mount_name
+        if directory.is_dir():
+            application.mount(f"/{mount_name}", StaticFiles(directory=directory), name=mount_name)
     return application
 
 

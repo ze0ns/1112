@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helpdesk — заявки в ИТ-отдел</title>
+<!--
+  Tailwind через CDN: для внутреннего инструмента это осознанный компромисс
+  вместо сборки. При ужесточении CSP файл подключается локально (шаг 27).
+-->
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="icon" href="data:,">
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+<header class="bg-slate-900 text-slate-50">
+  <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="text-lg font-semibold">Helpdesk</h1>
+    <p class="text-sm text-slate-300">Заявки в ИТ-отдел</p>
+    <div class="ml-auto flex items-center gap-3 text-sm">
+      <span id="who" class="text-slate-200"></span>
+      <button id="refresh" type="button"
+              class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Обновить</button>
+      <button id="logout" type="button"
+              class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Выйти</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+  <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
+    <h2 class="font-semibold text-amber-900">Нужен доменный вход</h2>
+    <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
+    <a id="to-workspace" class="hidden mt-3 inline-block px-3 py-1.5 rounded bg-slate-800 text-white"
+       href="/workspace">Перейти в рабочее место</a>
+    <button id="gate-retry" type="button"
+            class="mt-3 px-3 py-1.5 rounded bg-amber-700 text-white hover:bg-amber-800">
+      Повторить вход в домене
+    </button>
+  </div>
+
+  <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
+
+  <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+    <section class="space-y-6">
+      <form id="create-form" class="bg-white rounded-lg shadow p-4 space-y-3" novalidate>
+        <h2 class="font-semibold">Новая заявка</h2>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Тема</span>
+          <input id="subject" name="subject" required minlength="3" maxlength="200"
+                 class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border"
+                 placeholder="Например: не печатает принтер на 3 этаже">
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Категория</span>
+          <select id="category" name="category_id" required
+                  class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border bg-white"></select>
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Описание</span>
+          <textarea id="description" name="description" required rows="4" maxlength="10000"
+                    class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border"
+                    placeholder="Что произошло, когда повторяется, что уже пробовали"></textarea>
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Вложение (необязательно, до 10 МБ)</span>
+          <input id="file" name="attachment" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.docx"
+                 class="mt-1 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5">
+          <output id="file-error" class="block text-xs text-red-700 mt-1"></output>
+        </label>
+
+        <div class="flex items-center gap-3">
+          <button type="submit" id="create-submit"
+                  class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+            Отправить заявку
+          </button>
+          <span id="create-status" class="text-sm text-slate-600"></span>
+        </div>
+      </form>
+
+      <section class="bg-white rounded-lg shadow p-4">
+        <div class="flex flex-wrap items-center gap-3 mb-3">
+          <h2 class="font-semibold">Мои заявки</h2>
+          <label class="ml-auto text-sm flex items-center gap-2">
+            <span class="text-slate-600">Статус</span>
+            <select id="status-filter" class="rounded border border-slate-300 px-2 py-1 bg-white">
+              <option value="">Все</option>
+              <option value="new">Новые</option>
+              <option value="in_progress">В работе</option>
+              <option value="closed">Закрытые</option>
+            </select>
+          </label>
+        </div>
+        <ul id="ticket-list" class="divide-y divide-slate-200"></ul>
+        <p id="tickets-empty" class="text-sm text-slate-500 py-2">Заявок пока нет.</p>
+        <div class="flex items-center gap-3 mt-3 text-sm">
+          <button id="page-prev" type="button"
+                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
+          <span id="page-info" class="text-slate-600"></span>
+          <button id="page-next" type="button"
+                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+        </div>
+      </section>
+    </section>
+
+    <section id="detail" class="bg-white rounded-lg shadow p-4 self-start">
+      <p id="detail-placeholder" class="text-sm text-slate-500">
+        Выберите заявку из списка, чтобы смотреть переписку и вложения.
+      </p>
+
+      <div id="detail-body" class="hidden space-y-4">
+        <div>
+          <h2 id="detail-subject" class="text-lg font-semibold"></h2>
+          <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">Описание</h3>
+          <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1"></p>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">История</h3>
+          <ul id="detail-logs" class="text-xs text-slate-500 mt-1 space-y-1"></ul>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
+          <ul id="detail-messages" class="mt-1 space-y-2"></ul>
+          <p id="messages-empty" class="text-sm text-slate-500 mt-1">Сообщений пока нет.</p>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">Вложения</h3>
+          <ul id="detail-attachments" class="mt-1 space-y-1 text-sm"></ul>
+          <p id="attachments-empty" class="text-sm text-slate-500 mt-1">Файлов нет.</p>
+        </div>
+
+        <form id="reply-form" class="space-y-2">
+          <label class="block text-sm">
+            <span class="text-slate-600">Дополнить заявку</span>
+            <textarea id="reply-body" rows="3" maxlength="10000" required
+                      class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+                      placeholder="Что изменилось или нужно добавить"></textarea>
+          </label>
+          <div class="flex items-center gap-3">
+            <button type="submit" id="reply-submit"
+                    class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+              Отправить сообщение
+            </button>
+            <span id="reply-status" class="text-sm text-slate-600"></span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="max-w-6xl mx-auto px-4 pb-8 text-xs text-slate-500">
+  Обновление переписки выполняется автоматически каждые 5 секунд, пока заявка в работе.
+</footer>
+
+<script src="/assets/api.js"></script>
+<script src="/assets/auth.js"></script>
+<script src="/assets/user.js"></script>
+</body>
+</html>
