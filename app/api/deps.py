@@ -23,26 +23,13 @@ from app.core.security import (
 )
 from app.infrastructure.db.models import Employee, User
 from app.infrastructure.db.session import get_session
+from app.services.auth import principal_for_employee, principal_for_user
 
 # auto_error=False: FastAPI's default raises HTTPException(403) for a missing
 # header, while the contract requires 401 with WWW-Authenticate: Bearer.
 bearer_scheme = HTTPBearer(auto_error=False, description="JWT access token")
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
-
-
-def _principal_from_employee(employee: Employee) -> Principal:
-    display = " ".join(p for p in (employee.first_name, employee.last_name) if p)
-    return Principal(
-        id=employee.id,
-        kind="employee",
-        role="employee",
-        name=display or employee.username,
-    )
-
-
-def _principal_from_user(user: User) -> Principal:
-    return Principal(id=user.id, kind="user", role=user.role.value, name=user.full_name)
 
 
 async def get_current_principal(
@@ -66,14 +53,14 @@ async def get_current_principal(
             raise Unauthorized("Сотрудник не найден в справочнике")
         if not employee.is_active:
             raise Forbidden("Учётная запись сотрудника отключена")
-        return _principal_from_employee(employee)
+        return principal_for_employee(employee)
 
     user = await session.get(User, token.id)
     if user is None:
         raise Unauthorized("Учётная запись не найдена")
     if not user.is_active:
         raise Forbidden("Учётная запись отключена")
-    return _principal_from_user(user)
+    return principal_for_user(user)
 
 
 PrincipalDep = Annotated[Principal, Depends(get_current_principal)]

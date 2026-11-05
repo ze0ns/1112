@@ -139,7 +139,9 @@ class TestRoleSeparation:
         body = response.json()
         assert body["kind"] == "employee"
         assert body["role"] == "employee"
-        assert body["name"] == "Пётр Петров"  # name comes from the row, not from claims
+        # Порядок «Фамилия Имя» — единое правило для Principal.name и
+        # EmployeeShort.display_name; берётся из строки БД, а не из claims.
+        assert body["name"] == "Петров Пётр"
 
     async def test_employee_cannot_enter_staff_area(
         self, client: AsyncClient, employee: Employee
