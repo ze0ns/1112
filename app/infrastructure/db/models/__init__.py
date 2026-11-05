@@ -7,6 +7,7 @@ Steps 5-6 extend this module with Employee, User, Ticket, TicketMessage,
 TicketAttachment and TicketLog.
 """
 
+from app.infrastructure.db.models.attachment import TicketAttachment
 from app.infrastructure.db.models.category import Category
 from app.infrastructure.db.models.config import ADConfiguration, SMTPConfiguration
 from app.infrastructure.db.models.employee import Employee
@@ -16,6 +17,9 @@ from app.infrastructure.db.models.enums import (
     TicketStatus,
     UserRole,
 )
+from app.infrastructure.db.models.log import TicketLog
+from app.infrastructure.db.models.message import TicketMessage
+from app.infrastructure.db.models.ticket import Ticket
 from app.infrastructure.db.models.user import User
 
 __all__ = [
@@ -24,7 +28,11 @@ __all__ = [
     "Employee",
     "SMTPConfiguration",
     "SMTPEncryption",
+    "Ticket",
     "TicketAction",
+    "TicketAttachment",
+    "TicketLog",
+    "TicketMessage",
     "TicketStatus",
     "User",
     "UserRole",
