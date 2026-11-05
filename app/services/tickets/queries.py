@@ -9,13 +9,16 @@ from __future__ import annotations
 from uuid import UUID
 
 from app.core.exceptions import NotFound
-from app.infrastructure.db.models import Ticket, TicketStatus
+from app.core.security import Principal
+from app.infrastructure.db.models import Ticket, TicketAttachment, TicketStatus
+from app.infrastructure.repositories.attachments import AttachmentRepository
 from app.infrastructure.repositories.tickets import TicketRepository
 
 
 class TicketQueryService:
-    def __init__(self, tickets: TicketRepository) -> None:
+    def __init__(self, tickets: TicketRepository, attachments: AttachmentRepository) -> None:
         self._tickets = tickets
+        self._attachments = attachments
 
     async def list_my(
         self,
@@ -56,3 +59,26 @@ class TicketQueryService:
         if ticket is None:
             raise NotFound("Тикет не найден")
         return ticket
+
+    async def get_ticket(self, actor: Principal, ticket_id: UUID) -> Ticket:
+        """Карточка с учётом прав: заявитель — только своя, staff — любая.
+
+        Единая точка, чтобы маршрут не расходилcя с сервисом в правиле
+        «чужой тикет = 404».
+        """
+        ticket = await self._tickets.get_detail(ticket_id)
+        if ticket is None:
+            raise NotFound("Тикет не найден")
+        if actor.kind == "employee" and ticket.employee_id != actor.id:
+            raise NotFound("Тикет не найден")
+        return ticket
+
+    async def get_attachment(
+        self, actor: Principal, ticket_id: UUID, attachment_id: UUID
+    ) -> TicketAttachment:
+        """Метаданные вложения, если принципал имеет право его читать."""
+        await self.get_ticket(actor, ticket_id)
+        attachment = await self._attachments.get(attachment_id)
+        if attachment is None or attachment.ticket_id != ticket_id:
+            raise NotFound("Вложение не найдено")
+        return attachment

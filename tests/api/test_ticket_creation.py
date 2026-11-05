@@ -65,7 +65,7 @@ def creation(session: AsyncSession, storage: LocalFileStorage) -> TicketCreation
 
 @pytest.fixture
 def queries(session: AsyncSession) -> TicketQueryService:
-    return TicketQueryService(TicketRepository(session))
+    return TicketQueryService(TicketRepository(session), AttachmentRepository(session))
 
 
 def upload(data: bytes = PNG, filename: str = "screen.png", mime: str = "image/png") -> UploadFile:
@@ -134,7 +134,9 @@ class TestCreateWithoutFile:
         )
 
         assert leftover_files(storage_root) == [] and ticket_dirs(storage_root) == []
-        detail = await TicketQueryService(TicketRepository(session)).get_workspace(ticket.id)
+        detail = await TicketQueryService(
+            TicketRepository(session), AttachmentRepository(session)
+        ).get_workspace(ticket.id)
         assert detail.attachments == []
 
 
@@ -189,7 +191,9 @@ class TestCreateWithFile:
             upload(PNG),
         )
 
-        detail = await TicketQueryService(TicketRepository(session)).get_workspace(ticket.id)
+        detail = await TicketQueryService(
+            TicketRepository(session), AttachmentRepository(session)
+        ).get_workspace(ticket.id)
 
         assert [a.filename for a in detail.attachments] == ["screen.png"]
         assert len(detail.logs) == 2

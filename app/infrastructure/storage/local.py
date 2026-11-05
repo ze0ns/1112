@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import posixpath
 import re
 import uuid
@@ -176,6 +177,8 @@ class LocalFileStorage:
         except BaseException:
             # Неполный файл оставаться не должен: он не виден ни в каком вложении.
             target.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                target.parent.rmdir()  # каталог этого запроса, если он уже пуст
             raise
 
         if size == 0:

@@ -26,6 +26,17 @@ class MessageRepository:
     async def get(self, message_id: UUID) -> TicketMessage | None:
         return await self._session.get(TicketMessage, message_id)
 
+    async def get_loaded(self, message_id: UUID) -> TicketMessage | None:
+        """Сообщение вместе с авторами и вложениями.
+
+        После ``flush()`` объект лежит в identity map без связей, а обращение к
+        ``author_employee`` в async-контексте дало бы ``MissingGreenlet`` — то
+        есть 500 вместо ответа. Поэтому сериализуем только так.
+        """
+        return await self._session.scalar(
+            select(TicketMessage).where(TicketMessage.id == message_id).options(*MESSAGE_LOADERS)
+        )
+
     async def list_by_ticket(self, ticket_id: UUID) -> list[TicketMessage]:
         """Chat history in insertion order, with authors and files preloaded.
 

@@ -14,6 +14,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import Forbidden, Unauthorized
 from app.core.security import (
     Principal,
@@ -23,7 +24,20 @@ from app.core.security import (
 )
 from app.infrastructure.db.models import Employee, User
 from app.infrastructure.db.session import get_session
-from app.services.auth import principal_for_employee, principal_for_user
+from app.infrastructure.repositories.attachments import AttachmentRepository
+from app.infrastructure.repositories.categories import CategoryRepository
+from app.infrastructure.repositories.configs import ConfigRepository
+from app.infrastructure.repositories.employees import EmployeeRepository
+from app.infrastructure.repositories.logs import LogRepository
+from app.infrastructure.repositories.messages import MessageRepository
+from app.infrastructure.repositories.tickets import TicketRepository
+from app.infrastructure.repositories.users import UserRepository
+from app.infrastructure.storage.local import LocalFileStorage
+from app.services.auth import AuthService, principal_for_employee, principal_for_user
+from app.services.categories import CategoryService
+from app.services.tickets.creation import TicketCreationService
+from app.services.tickets.messaging import TicketMessageService
+from app.services.tickets.queries import TicketQueryService
 
 # auto_error=False: FastAPI's default raises HTTPException(403) for a missing
 # header, while the contract requires 401 with WWW-Authenticate: Bearer.
@@ -90,3 +104,68 @@ async def require_admin(principal: Annotated[Principal, Depends(require_staff)])
 EmployeeDep = Annotated[Principal, Depends(require_employee)]
 StaffDep = Annotated[Principal, Depends(require_staff)]
 AdminDep = Annotated[Principal, Depends(require_admin)]
+
+
+# -- провайдеры сервисов --------------------------------------------------
+# Маршруты не собирают сервисы сами: здесь единственное место, где
+# «сессия + репозитории» превращаются в сервис.
+
+_storage: LocalFileStorage | None = None
+
+
+def get_storage() -> LocalFileStorage:
+    """Общий экземпляр хранилища: он не имеет состояния, только настройки."""
+    global _storage
+    if _storage is None:
+        _storage = LocalFileStorage(settings.upload_dir, max_size=settings.max_upload_size)
+        _storage.ensure_root()
+    return _storage
+
+
+def get_auth_service(session: SessionDep) -> AuthService:
+    return AuthService(
+        session,
+        UserRepository(session),
+        EmployeeRepository(session),
+        ConfigRepository(session),
+    )
+
+
+def get_category_service(session: SessionDep) -> CategoryService:
+    return CategoryService(session, CategoryRepository(session))
+
+
+def get_ticket_queries(session: SessionDep) -> TicketQueryService:
+    return TicketQueryService(TicketRepository(session), AttachmentRepository(session))
+
+
+def get_ticket_creation(session: SessionDep, storage: LocalFileStorageDep) -> TicketCreationService:
+    """Хранилище приходит как зависимость: переопределение в тестах действует
+    и на сервис создания, а не только на маршруты."""
+    return TicketCreationService(
+        session,
+        TicketRepository(session),
+        AttachmentRepository(session),
+        LogRepository(session),
+        EmployeeRepository(session),
+        CategoryRepository(session),
+        storage,
+    )
+
+
+def get_ticket_messaging(session: SessionDep) -> TicketMessageService:
+    return TicketMessageService(
+        session,
+        TicketRepository(session),
+        MessageRepository(session),
+        LogRepository(session),
+    )
+
+
+LocalFileStorageDep = Annotated[LocalFileStorage, Depends(get_storage)]
+StorageDep = LocalFileStorageDep
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
+TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
+TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]
+TicketMessagingDep = Annotated[TicketMessageService, Depends(get_ticket_messaging)]

@@ -44,7 +44,7 @@ class TicketMessageService:
 
     async def add_employee_message(
         self, actor: Principal, ticket_id: UUID, data: MessageCreate
-    ) -> Ticket:
+    ) -> TicketMessage:
         """Ответ заявителя. Закрытый тикет при этом реанимируется."""
         ticket = await self._locked(ticket_id)
         if ticket.employee_id != actor.id:
@@ -55,7 +55,7 @@ class TicketMessageService:
             ticket.status = TicketStatus.IN_PROGRESS
             ticket.closed_at = None
 
-        await self._messages.add(
+        created = await self._messages.add(
             TicketMessage(ticket_id=ticket.id, author_employee_id=actor.id, body=data.body)
         )
         if reopened:
@@ -78,16 +78,20 @@ class TicketMessageService:
         )
 
         await self._session.commit()
-        return await self._detail(ticket.id)
+        # Связи (автор, вложения) обязаны быть загружены: сериализация в
+        # async-контексте не умеет поднимать их лениво.
+        posted = await self._messages.get_loaded(created.id)
+        assert posted is not None  # pragma: no cover - только что создан
+        return posted
 
     async def add_user_message(
         self, actor: Principal, ticket_id: UUID, data: MessageCreate
-    ) -> Ticket:
+    ) -> TicketMessage:
         """Ответ инженера или администратора. Статус не трогает."""
         ticket = await self._locked(ticket_id)
         self._guard_staff_can_write(actor, ticket)
 
-        await self._messages.add(
+        created = await self._messages.add(
             TicketMessage(ticket_id=ticket.id, author_user_id=actor.id, body=data.body)
         )
         await add_log(
@@ -99,7 +103,11 @@ class TicketMessageService:
         )
 
         await self._session.commit()
-        return await self._detail(ticket.id)
+        # Связи (автор, вложения) обязаны быть загружены: сериализация в
+        # async-контексте не умеет поднимать их лениво.
+        posted = await self._messages.get_loaded(created.id)
+        assert posted is not None  # pragma: no cover - только что создан
+        return posted
 
     # -- служебное -------------------------------------------------------
     async def _locked(self, ticket_id: UUID) -> Ticket:
@@ -124,9 +132,3 @@ class TicketMessageService:
             raise Conflict("Сначала возьмите тикет в работу")
         if ticket.status is TicketStatus.CLOSED:
             raise Conflict("Тикет закрыт: снова возьмите его в работу")
-
-    async def _detail(self, ticket_id: UUID) -> Ticket:
-        detail = await self._tickets.get_detail(ticket_id)
-        if detail is None:  # pragma: no cover - тикет только что использовался
-            raise NotFound("Тикет не найден")
-        return detail

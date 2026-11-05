@@ -230,11 +230,12 @@ class TestEmployeeMessages:
     ) -> None:
         ticket, author, _engineer = in_progress
 
-        result = await messaging.add_employee_message(
+        message = await messaging.add_employee_message(
             principal_for_employee(author), ticket.id, MessageCreate(body="Дополнительные детали")
         )
 
-        assert result.status is TicketStatus.IN_PROGRESS
+        assert message.author_employee_id == author.id
+        assert ticket.status is TicketStatus.IN_PROGRESS  # статус не менялся
         assert await message_bodies(session, ticket.id) == ["Дополнительные детали"]
         assert await actions(session, ticket.id) == [TicketAction.MESSAGE_ADDED]
         assert commits["count"] == 1
@@ -252,18 +253,18 @@ class TestEmployeeMessages:
             employee=author, status=TicketStatus.CLOSED, assignee_id=engineer.id, closed_at=None
         )
 
-        result = await messaging.add_employee_message(
+        await messaging.add_employee_message(
             principal_for_employee(author), ticket.id, MessageCreate(body="Снова сломалось")
         )
 
-        assert result.status is TicketStatus.IN_PROGRESS
-        assert result.closed_at is None
+        assert ticket.status is TicketStatus.IN_PROGRESS
+        assert ticket.closed_at is None
         assert await actions(session, ticket.id) == [
             TicketAction.REOPENED,
             TicketAction.MESSAGE_ADDED,
         ]
         # Исполнитель сохраняется: реанимация не снимает назначение.
-        assert result.assignee_id == engineer.id
+        assert ticket.assignee_id == engineer.id
 
     async def test_new_ticket_stays_new(
         self, messaging: TicketMessageService, ticket_factory, employee_factory
@@ -271,10 +272,10 @@ class TestEmployeeMessages:
         author = await employee_factory(username="first")
         ticket = await ticket_factory(employee=author, status=TicketStatus.NEW)
 
-        result = await messaging.add_employee_message(
+        await messaging.add_employee_message(
             principal_for_employee(author), ticket.id, MessageCreate(body="уточнение")
         )
-        assert result.status is TicketStatus.NEW
+        assert ticket.status is TicketStatus.NEW
 
     async def test_stranger_employee_gets_404(
         self,
@@ -300,14 +301,17 @@ class TestEmployeeMessages:
     ) -> None:
         ticket, author, _engineer = in_progress
 
-        result = await messaging.add_employee_message(
+        message = await messaging.add_employee_message(
             principal_for_employee(author), ticket.id, MessageCreate(body="привет")
         )
 
         # author_kind/author_name — производные поля схемы, а не атрибуты модели
-        rendered = [MessageRead.model_validate(m) for m in result.messages]
-        assert [m.author_kind for m in rendered] == ["employee"]
-        assert rendered[0].author_name == f"{author.last_name} {author.first_name}"
+        # author_kind/author_name — производные поля схемы; они работают,
+        # только потому что сервис отдаёт сообщение с загруженными связями.
+        rendered = MessageRead.model_validate(message)
+        assert rendered.author_kind == "employee"
+        assert rendered.author_name == f"{author.last_name} {author.first_name}"
+        assert rendered.attachments == []
 
     async def test_staff_actor_is_rejected_on_employee_path(
         self, messaging: TicketMessageService, in_progress, engineer
@@ -325,11 +329,12 @@ class TestStaffMessages:
     ) -> None:
         ticket, _author, _engineer = in_progress
 
-        result = await messaging.add_user_message(
+        message = await messaging.add_user_message(
             principal_for_user(engineer), ticket.id, MessageCreate(body="Проверьте кабель")
         )
 
-        assert result.status is TicketStatus.IN_PROGRESS
+        assert message.author_user_id == engineer.id
+        assert ticket.status is TicketStatus.IN_PROGRESS
         assert await actions(session, ticket.id) == [TicketAction.MESSAGE_ADDED]
         assert commits["count"] == 1
 
@@ -375,11 +380,12 @@ class TestStaffMessages:
         await messaging.add_user_message(
             principal_for_user(admin), fresh.id, MessageCreate(body="a")
         )
-        result = await messaging.add_user_message(
+        message = await messaging.add_user_message(
             principal_for_user(admin), closed.id, MessageCreate(body="b")
         )
 
-        assert result.status is TicketStatus.CLOSED  # staff не реанимирует
+        assert message.author_user_id == admin.id
+        assert closed.status is TicketStatus.CLOSED  # staff не реанимирует
 
     async def test_employee_actor_is_rejected_on_staff_path(
         self, messaging: TicketMessageService, in_progress, employee_factory
