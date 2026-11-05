@@ -14,8 +14,7 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.crypto import SecretError, decrypt_secret
-from app.core.exceptions import Forbidden, IntegrationError, Unauthorized
+from app.core.exceptions import Forbidden, Unauthorized
 from app.core.security import Principal, create_access_token, verify_password
 from app.infrastructure.db.models import Employee, User
 from app.infrastructure.ldap.client import LDAPClient, LDAPConfigData
@@ -23,6 +22,7 @@ from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.users import UserRepository
 from app.schemas import TokenResponse
+from app.services.settings import load_ldap_data
 
 INVALID_CREDENTIALS = "Неверный логин или пароль"
 
@@ -114,32 +114,7 @@ class AuthService:
         return employee
 
     async def _ldap_config(self) -> LDAPConfigData:
-        try:
-            ad = await self._configs.get_ad(create=False)
-        except LookupError as exc:
-            raise IntegrationError("Active Directory не настроен") from exc
-
-        if not ad.host or not ad.base_dn or not ad.bind_dn:
-            raise IntegrationError("Active Directory не настроен полностью")
-
-        if not ad.bind_password_encrypted:
-            raise IntegrationError("В настройках AD не задан пароль сервисной учётки")
-        try:
-            bind_password = decrypt_secret(ad.bind_password_encrypted)
-        except SecretError as exc:
-            raise IntegrationError(
-                "Не удалось расшифровать пароль AD (изменён APP_SECRET_KEY?)"
-            ) from exc
-
-        return LDAPConfigData(
-            host=ad.host,
-            port=ad.port,
-            use_ssl=ad.use_ssl,
-            base_dn=ad.base_dn,
-            bind_dn=ad.bind_dn,
-            bind_password=bind_password,
-            user_filter=ad.user_filter,
-        )
+        return await load_ldap_data(self._configs)
 
     # -- выдача токена ---------------------------------------------------
     def issue_token(self, principal: Principal) -> str:

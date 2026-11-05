@@ -1,8 +1,16 @@
 """Схемы конфигурации AD и SMTP.
 
-Принцип: зашифрованные колонки (``*_encrypted``) не покидают слой БД. В Read
-их заменяет булев флаг, а в Update секрет — только поле ввода, где ``null``
-означает «не менять», а ``""`` означает «очистить».
+Принцип: зашифрованные колонки (``*_encrypted``) не покидают слой БД — в Read
+их заменяет булев флаг ``*_password_set``.
+
+Семантика Update-полей разная, и это намеренно:
+
+* секреты (``bind_password``, ``password``): ``null`` **или** пустая строка —
+  «не менять». Пустое поле в форме админки означает «я его не трогал», а
+  случайно стёртый пароль сервисной учётки обрушил бы и SSO, и почту. Смена
+  пароля всегда явная: передан непустой значение;
+* e-mail (``from_email``, ``it_email``): ``null`` — не менять, ``""`` —
+  очистить. Здесь пустое значение безопасно.
 """
 
 from __future__ import annotations
@@ -52,7 +60,7 @@ class LDAPConfigUpdate(BaseModel):
     base_dn: str | None = Field(default=None, max_length=255)
     bind_dn: str | None = Field(default=None, max_length=255)
     user_filter: str | None = Field(default=None, max_length=512)
-    #: Пароль сервисной учётки в открытом виде; сервис шифрует перед записью.
+    #: Пароль сервисной учётки; сервис шифрует перед записью. Пусто = не менять.
     bind_password: str | None = Field(default=None, max_length=MAX_SECRET_LENGTH)
 
     @field_validator("host", "base_dn", "bind_dn", "user_filter")
@@ -92,7 +100,7 @@ class SMTPConfigUpdate(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     encryption: SMTPEncryption | None = None
     username: str | None = Field(default=None, max_length=255)
-    #: Пароль SMTP в открытом виде; сервис шифрует перед записью.
+    #: Пароль SMTP; сервис шифрует перед записью. Пусто = не менять.
     password: str | None = Field(default=None, max_length=MAX_SECRET_LENGTH)
     from_email: str | None = Field(default=None, max_length=255)
     it_email: str | None = Field(default=None, max_length=255)

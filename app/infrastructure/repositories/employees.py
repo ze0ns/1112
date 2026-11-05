@@ -69,6 +69,15 @@ class EmployeeRepository:
         )
         return list(rows.all()), int(total or 0)
 
+    async def all_by_username(self) -> dict[str, Employee]:
+        """Весь справочник одним запросом: нужен синхронизации с AD.
+
+        ``get_by_username`` в цикле по записям каталога дал бы N+1 (тысячи
+        индексных выборок на одну синхронизацию).
+        """
+        rows = await self._session.scalars(select(Employee))
+        return {employee.username: employee for employee in rows.all()}
+
     async def add(self, employee: Employee) -> Employee:
         employee.username = normalize_username(employee.username)
         self._session.add(employee)

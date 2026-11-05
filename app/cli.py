@@ -1,42 +1,58 @@
-"""Operational command line interface.
+"""Операционная CLI: ``python -m app.cli <команда>``.
 
-Usage:
-    python -m app.cli seed-admin [--login LOGIN] [--password PASSWORD] [--force]
+Команды печатают машиноточаемый JSON, чтобы cron и админские кнопки могли
+читать вывод без разбора текста. Код возврата: 0 — успех, 1 — ошибка.
+
+Секреты в вывод не попадают: при сбое наружу идут только тип исключения и
+сообщение, усечённое до 300 символов.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
 from collections.abc import Sequence
-
-from sqlalchemy import select
+from typing import Any
 
 from app.core.config import settings
 from app.core.security import MIN_PASSWORD_LENGTH, hash_password
 from app.infrastructure.db.models import User, UserRole
 from app.infrastructure.db.session import SessionFactory, engine
+from app.infrastructure.repositories.configs import ConfigRepository
+from app.infrastructure.repositories.employees import EmployeeRepository
+from app.infrastructure.repositories.users import UserRepository
+from app.services.employee_sync import EmployeeSyncService
+
+MAX_ERROR_LENGTH = 300
+
+
+def _emit(payload: dict[str, Any]) -> None:
+    print(json.dumps(payload, ensure_ascii=False, default=str))
 
 
 async def seed_admin(login: str, password: str, force: bool) -> int:
-    """Create the local administrator. Idempotent unless ``force`` is given."""
+    """Создать локального администратора. Идемпотентно без ``--force``."""
     login = login.strip().lower()
     if not login:
-        print("error: login is empty", file=sys.stderr)
+        _emit({"status": "error", "error": "login is empty"})
         return 1
     if len(password) < MIN_PASSWORD_LENGTH:
-        print(
-            f"error: password must be at least {MIN_PASSWORD_LENGTH} characters",
-            file=sys.stderr,
+        _emit(
+            {
+                "status": "error",
+                "error": f"password must be at least {MIN_PASSWORD_LENGTH} characters",
+            }
         )
         return 1
 
     async with SessionFactory() as session:
-        user = await session.scalar(select(User).where(User.login == login))
+        users = UserRepository(session)
+        user = await users.get_by_login(login)
 
         if user is None:
-            session.add(
+            await users.add(
                 User(
                     login=login,
                     hashed_password=hash_password(password),
@@ -45,33 +61,58 @@ async def seed_admin(login: str, password: str, force: bool) -> int:
                 )
             )
             await session.commit()
-            print(f"created admin '{login}'")
+            _emit({"status": "created", "login": login, "role": UserRole.ADMIN.value})
             return 0
 
         if force:
             user.hashed_password = hash_password(password)
+            await users.save(user)
             await session.commit()
-            print(f"password updated for existing admin '{login}'")
+            _emit({"status": "updated", "login": login, "role": user.role.value})
             return 0
 
-        print(f"admin '{login}' already exists (use --force to reset the password)")
+        _emit({"status": "exists", "login": login, "role": user.role.value})
         return 0
+
+
+async def sync_employees() -> int:
+    """Принудительная синхронизация справочника сотрудников с AD."""
+    async with SessionFactory() as session:
+        service = EmployeeSyncService(
+            session,
+            EmployeeRepository(session),
+            ConfigRepository(session),
+        )
+        try:
+            result = await service.sync_and_record()
+        except Exception as exc:  # noqa: BLE001 - CLI обязан отчитаться, а не упасть
+            _emit(
+                {
+                    "status": "error",
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:MAX_ERROR_LENGTH],
+                }
+            )
+            return 1
+
+    _emit({"status": "ok", **result.as_dict()})
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Helpdesk CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    seed = subparsers.add_parser("seed-admin", help="create or update the local admin account")
+    seed = subparsers.add_parser("seed-admin", help="создать или обновить администратора")
     seed.add_argument("--login", default=settings.admin_login)
     seed.add_argument(
         "--password",
         default=settings.admin_password,
-        help="defaults to ADMIN_PASSWORD from the environment",
+        help="по умолчанию берётся из ADMIN_PASSWORD",
     )
-    seed.add_argument(
-        "--force", action="store_true", help="overwrite the password of an existing admin"
-    )
+    seed.add_argument("--force", action="store_true", help="переписать пароль существующего")
+
+    subparsers.add_parser("sync-employees", help="импортировать сотрудников из Active Directory")
     return parser
 
 
@@ -80,6 +121,8 @@ async def _run(argv: Sequence[str] | None) -> int:
         args = build_parser().parse_args(argv)
         if args.command == "seed-admin":
             return await seed_admin(args.login, args.password or "", args.force)
+        if args.command == "sync-employees":
+            return await sync_employees()
         return 2
     finally:
         await engine.dispose()
