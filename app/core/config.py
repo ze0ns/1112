@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     environment: str = "development"
 
     database_url: str = "postgresql+asyncpg://helpdesk:helpdesk@localhost:5432/helpdesk"
+    # Separate database for the test suite. Empty means the tests refuse to run
+    # instead of silently falling back to the development database.
+    test_database_url: str = ""
 
     jwt_secret: str = Field(min_length=16)
     jwt_expire_minutes: int = Field(default=720, gt=0)

@@ -1,0 +1,171 @@
+"""Shared pytest fixtures.
+
+Created at step 9 because authorization and repository tests need a test
+database; step 28 extends this module (E2E client, SMTP/LDAP mocks) instead of
+authoring it from scratch.
+
+Isolation strategy: the schema is rebuilt once per session, and every test runs
+inside an outer transaction that is rolled back. No TRUNCATE, no leakage between
+tests, and ``SELECT ... FOR UPDATE`` keeps behaving realistically.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from typing import Any
+
+import pytest
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+import app.infrastructure.db.models  # noqa: F401  (registers models on Base.metadata)
+from app.core.config import settings
+from app.infrastructure.db.base import Base
+from app.infrastructure.db.models import Category, Employee, User, UserRole
+
+
+@pytest.fixture(scope="session")
+def test_database_url() -> str:
+    url = settings.test_database_url
+    if not url:
+        raise RuntimeError("TEST_DATABASE_URL must be set to run the test suite")
+    if url == settings.database_url:
+        raise RuntimeError("TEST_DATABASE_URL must differ from DATABASE_URL")
+    return url
+
+
+@pytest.fixture(scope="session", autouse=True)
+def schema(test_database_url: str) -> Iterator[None]:
+    """Drop and recreate every table once per test session."""
+
+    async def _reset() -> None:
+        engine = create_async_engine(test_database_url)
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.drop_all)
+            await connection.run_sync(Base.metadata.create_all)
+        await engine.dispose()
+
+    asyncio.run(_reset())
+    yield
+    asyncio.run(_reset())
+
+
+@pytest.fixture
+async def connection(test_database_url: str) -> AsyncIterator[AsyncConnection]:
+    engine = create_async_engine(test_database_url)
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            yield conn
+        finally:
+            await transaction.rollback()
+            await conn.close()
+    await engine.dispose()
+
+
+@pytest.fixture
+def sql_log(connection: AsyncConnection) -> list[str]:
+    """Every statement executed on the test connection, in order."""
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany) -> None:
+        statements.append(statement)
+
+    event.listen(connection.sync_connection, "before_cursor_execute", _record)
+    return statements
+
+
+@pytest.fixture
+async def session(connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
+    factory = async_sessionmaker(bind=connection, expire_on_commit=False, autoflush=False)
+    async with factory() as db_session:
+        yield db_session
+
+
+async def _create_employee(session: AsyncSession, **overrides: Any) -> Employee:
+    data: dict[str, Any] = {
+        "username": f"user{abs(id(overrides)) % 10_000}",
+        "first_name": "Ivan",
+        "last_name": "Ivanov",
+        "email": "ivanov@corp.local",
+        "is_active": True,
+    }
+    data.update(overrides)
+    employee = Employee(**data)
+    session.add(employee)
+    await session.flush()
+    return employee
+
+
+async def _create_user(session: AsyncSession, **overrides: Any) -> User:
+    data: dict[str, Any] = {
+        "login": "engineer1",
+        "hashed_password": "x" * 60,
+        "full_name": "Test Engineer",
+        "role": UserRole.ENGINEER,
+        "is_active": True,
+    }
+    data.update(overrides)
+    user = User(**data)
+    session.add(user)
+    await session.flush()
+    return user
+
+
+async def _create_category(session: AsyncSession, **overrides: Any) -> Category:
+    data: dict[str, Any] = {"name": "Оборудование", "is_active": True}
+    data.update(overrides)
+    category = Category(**data)
+    session.add(category)
+    await session.flush()
+    return category
+
+
+EmployeeFactory = Callable[..., Awaitable[Employee]]
+UserFactory = Callable[..., Awaitable[User]]
+CategoryFactory = Callable[..., Awaitable[Category]]
+
+
+@pytest.fixture
+def employee_factory(session: AsyncSession) -> EmployeeFactory:
+    async def _factory(**kwargs: Any) -> Employee:
+        return await _create_employee(session, **kwargs)
+
+    return _factory
+
+
+@pytest.fixture
+def user_factory(session: AsyncSession) -> UserFactory:
+    async def _factory(**kwargs: Any) -> User:
+        return await _create_user(session, **kwargs)
+
+    return _factory
+
+
+@pytest.fixture
+def category_factory(session: AsyncSession) -> CategoryFactory:
+    async def _factory(**kwargs: Any) -> Category:
+        return await _create_category(session, **kwargs)
+
+    return _factory
+
+
+@pytest.fixture
+async def employee(session: AsyncSession, employee_factory: EmployeeFactory) -> Employee:
+    return await employee_factory(username="ivanov", first_name="Ivan", last_name="Ivanov")
+
+
+@pytest.fixture
+async def engineer(session: AsyncSession, user_factory: UserFactory) -> User:
+    return await user_factory(login="engineer1", role=UserRole.ENGINEER)
+
+
+@pytest.fixture
+async def admin(session: AsyncSession, user_factory: UserFactory) -> User:
+    return await user_factory(login="odmin", role=UserRole.ADMIN, full_name="Administrator")
