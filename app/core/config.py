@@ -1,0 +1,57 @@
+"""Application settings loaded from environment variables / .env file."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration.
+
+    All secrets must come from the environment (or a local, git-ignored .env).
+    No real secrets are stored in code or in .env.example.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    environment: str = "development"
+
+    database_url: str = "postgresql+asyncpg://helpdesk:helpdesk@localhost:5432/helpdesk"
+
+    jwt_secret: str = Field(min_length=16)
+    jwt_expire_minutes: int = Field(default=720, gt=0)
+
+    app_secret_key: str = Field(min_length=16)
+
+    upload_dir: Path = Path("var/uploads")
+    max_upload_size: int = Field(default=10 * 1024 * 1024, gt=0)
+
+    sso_header: str = "X-Remote-User"
+    sso_shared_secret: str | None = None
+    cors_origins: str = ""
+
+    admin_login: str = "odmin"
+    admin_password: str = ""
+
+    @field_validator("sso_shared_secret", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """CORS origins as a list (comma-separated env value)."""
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+
+settings = Settings()
