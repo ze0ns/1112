@@ -66,7 +66,7 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         lazy="raise",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="TicketMessage.created_at",
+        order_by="TicketMessage.seq",
     )
     attachments: Mapped[list[TicketAttachment]] = relationship(
         back_populates="ticket",
@@ -79,5 +79,5 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         lazy="raise",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="TicketLog.created_at",
+        order_by="TicketLog.seq",
     )

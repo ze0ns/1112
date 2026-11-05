@@ -1,8 +1,8 @@
 """initial_schema
 
-Revision ID: 6b47c4dda7d1
+Revision ID: f6169638708c
 Revises: 
-Create Date: 2026-11-05 14:03:00.549116
+Create Date: 2026-11-05 14:38:40.278195
 
 """
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision: str = '6b47c4dda7d1'
+revision: str = 'f6169638708c'
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -112,6 +112,7 @@ def upgrade() -> None:
     sa.Column('action', sa.Enum('created', 'status_changed', 'assigned', 'message_added', 'attachment_added', 'reopened', name='ticket_action'), nullable=False),
     sa.Column('text', sa.String(length=500), server_default='', nullable=False),
     sa.Column('details', postgresql.JSONB(astext_type=sa.Text()), server_default=sa.text("'{}'::jsonb"), nullable=False),
+    sa.Column('seq', sa.BigInteger(), sa.Identity(always=True), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('id', sa.UUID(), nullable=False),
     sa.ForeignKeyConstraint(['actor_employee_id'], ['employees.id'], name=op.f('fk_ticket_logs_actor_employee_id_employees'), ondelete='SET NULL'),
@@ -120,11 +121,13 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id', name=op.f('pk_ticket_logs'))
     )
     op.create_index('ix_ticket_logs_ticket_created', 'ticket_logs', ['ticket_id', 'created_at'], unique=False)
+    op.create_index('ix_ticket_logs_ticket_seq', 'ticket_logs', ['ticket_id', 'seq'], unique=False)
     op.create_table('ticket_messages',
     sa.Column('ticket_id', sa.UUID(), nullable=False),
     sa.Column('author_employee_id', sa.UUID(), nullable=True),
     sa.Column('author_user_id', sa.UUID(), nullable=True),
     sa.Column('body', sa.Text(), nullable=False),
+    sa.Column('seq', sa.BigInteger(), sa.Identity(always=True), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('id', sa.UUID(), nullable=False),
     sa.CheckConstraint('num_nonnulls(author_employee_id, author_user_id) = 1', name=op.f('ck_ticket_messages_one_author')),
@@ -134,6 +137,7 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id', name=op.f('pk_ticket_messages'))
     )
     op.create_index('ix_ticket_messages_ticket_created', 'ticket_messages', ['ticket_id', 'created_at'], unique=False)
+    op.create_index('ix_ticket_messages_ticket_seq', 'ticket_messages', ['ticket_id', 'seq'], unique=False)
     op.create_table('ticket_attachments',
     sa.Column('ticket_id', sa.UUID(), nullable=False),
     sa.Column('message_id', sa.UUID(), nullable=True),
@@ -162,8 +166,10 @@ def downgrade() -> None:
     op.drop_index('ix_ticket_attachments_ticket_id', table_name='ticket_attachments')
     op.drop_index('ix_ticket_attachments_message_id', table_name='ticket_attachments')
     op.drop_table('ticket_attachments')
+    op.drop_index('ix_ticket_messages_ticket_seq', table_name='ticket_messages')
     op.drop_index('ix_ticket_messages_ticket_created', table_name='ticket_messages')
     op.drop_table('ticket_messages')
+    op.drop_index('ix_ticket_logs_ticket_seq', table_name='ticket_logs')
     op.drop_index('ix_ticket_logs_ticket_created', table_name='ticket_logs')
     op.drop_table('ticket_logs')
     op.drop_index('ix_tickets_status_created', table_name='tickets')

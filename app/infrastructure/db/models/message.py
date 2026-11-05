@@ -6,7 +6,16 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.db.base import Base
@@ -34,6 +43,7 @@ class TicketMessage(UUIDPrimaryKeyMixin, Base):
             name="one_author",
         ),
         Index("ix_ticket_messages_ticket_created", "ticket_id", "created_at"),
+        Index("ix_ticket_messages_ticket_seq", "ticket_id", "seq"),
     )
 
     ticket_id: Mapped[UUID] = mapped_column(
@@ -44,6 +54,9 @@ class TicketMessage(UUIDPrimaryKeyMixin, Base):
     )
     author_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    seq: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), nullable=False
+    )  # monotonic insertion order; created_at is identical inside one transaction
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
+from itertools import count
 from typing import Any
 
 import pytest
@@ -28,7 +29,16 @@ from sqlalchemy.ext.asyncio import (
 import app.infrastructure.db.models  # noqa: F401  (registers models on Base.metadata)
 from app.core.config import settings
 from app.infrastructure.db.base import Base
-from app.infrastructure.db.models import Category, Employee, User, UserRole
+from app.infrastructure.db.models import (
+    Category,
+    Employee,
+    Ticket,
+    TicketStatus,
+    User,
+    UserRole,
+)
+
+_SEQUENCE = count(1)
 
 
 @pytest.fixture(scope="session")
@@ -91,7 +101,7 @@ async def session(connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
 
 async def _create_employee(session: AsyncSession, **overrides: Any) -> Employee:
     data: dict[str, Any] = {
-        "username": f"user{abs(id(overrides)) % 10_000}",
+        "username": f"employee{next(_SEQUENCE)}",
         "first_name": "Ivan",
         "last_name": "Ivanov",
         "email": "ivanov@corp.local",
@@ -120,7 +130,7 @@ async def _create_user(session: AsyncSession, **overrides: Any) -> User:
 
 
 async def _create_category(session: AsyncSession, **overrides: Any) -> Category:
-    data: dict[str, Any] = {"name": "Оборудование", "is_active": True}
+    data: dict[str, Any] = {"name": f"Категория {next(_SEQUENCE)}", "is_active": True}
     data.update(overrides)
     category = Category(**data)
     session.add(category)
@@ -172,6 +182,35 @@ def user_factory(session: AsyncSession) -> UserFactory:
 def category_factory(session: AsyncSession) -> CategoryFactory:
     async def _factory(**kwargs: Any) -> Category:
         return await _create_category(session, **kwargs)
+
+    return _factory
+
+
+TicketFactory = Callable[..., Awaitable[Ticket]]
+
+
+async def _create_ticket(session: AsyncSession, **overrides: Any) -> Ticket:
+    """Persist a ticket together with the author and category it needs."""
+    employee = overrides.pop("employee", None) or await _create_employee(session)
+    category = overrides.pop("category", None) or await _create_category(session)
+    data: dict[str, Any] = {
+        "subject": "Не работает принтер",
+        "description": "Описание проблемы",
+        "status": TicketStatus.NEW,
+        "category_id": category.id,
+        "employee_id": employee.id,
+    }
+    data.update(overrides)
+    ticket = Ticket(**data)
+    session.add(ticket)
+    await session.flush()
+    return ticket
+
+
+@pytest.fixture
+def ticket_factory(session: AsyncSession) -> TicketFactory:
+    async def _factory(**kwargs: Any) -> Ticket:
+        return await _create_ticket(session, **kwargs)
 
     return _factory
 
