@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -130,6 +131,25 @@ async def _create_category(session: AsyncSession, **overrides: Any) -> Category:
 EmployeeFactory = Callable[..., Awaitable[Employee]]
 UserFactory = Callable[..., Awaitable[User]]
 CategoryFactory = Callable[..., Awaitable[Category]]
+
+
+@pytest.fixture
+def savepoint(session: AsyncSession):
+    """Run a block that is expected to break the transaction, then undo it.
+
+    A violated UNIQUE/CHECK constraint aborts the surrounding PostgreSQL
+    transaction; the savepoint keeps the rest of the test usable.
+    """
+
+    @asynccontextmanager
+    async def _guard():
+        nested = await session.begin_nested()
+        try:
+            yield nested
+        finally:
+            await nested.rollback()
+
+    return _guard
 
 
 @pytest.fixture

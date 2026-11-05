@@ -1,0 +1,81 @@
+"""Persistence adapter for AD employees."""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.pagination import PageParams
+from app.infrastructure.db.models import Employee
+from app.infrastructure.repositories.search import like_pattern
+
+
+def normalize_username(username: str) -> str:
+    """``sAMAccountName`` is case-insensitive in AD: store and look it up lower.
+
+    Applied in :meth:`EmployeeRepository.get_by_username` and on write, so that
+    ``Ivanov`` and ``ivanov`` can never become two directory rows. Length is not
+    truncated here: a silently shortened key would stop matching AD forever.
+    """
+    return username.strip().lower()
+
+
+class EmployeeRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_by_id(self, employee_id: UUID) -> Employee | None:
+        return await self._session.get(Employee, employee_id)
+
+    async def get_by_username(self, username: str) -> Employee | None:
+        return await self._session.scalar(
+            select(Employee).where(Employee.username == normalize_username(username))
+        )
+
+    async def list(
+        self, q: str | None = None, page: int = 1, size: int = 20
+    ) -> tuple[list[Employee], int]:
+        """Directory page for the admin panel.
+
+        ``q`` matches username, both names, department and email. Returns
+        ``(items, total)`` where ``total`` ignores page/size.
+        """
+        params = PageParams(page=page, size=size)
+        conditions: list[Any] = []
+        if q and q.strip():
+            pattern = like_pattern(q)
+            conditions.append(
+                or_(
+                    Employee.username.ilike(pattern),
+                    Employee.first_name.ilike(pattern),
+                    Employee.last_name.ilike(pattern),
+                    Employee.department.ilike(pattern),
+                    Employee.email.ilike(pattern),
+                )
+            )
+
+        total = await self._session.scalar(
+            select(func.count()).select_from(Employee).where(*conditions)
+        )
+        rows = await self._session.scalars(
+            select(Employee)
+            .where(*conditions)
+            .order_by(Employee.last_name, Employee.first_name, Employee.id)
+            .offset(params.offset)
+            .limit(params.limit)
+        )
+        return list(rows.all()), int(total or 0)
+
+    async def add(self, employee: Employee) -> Employee:
+        employee.username = normalize_username(employee.username)
+        self._session.add(employee)
+        await self._session.flush()
+        return employee
+
+    async def save(self, employee: Employee) -> Employee:
+        employee.username = normalize_username(employee.username)
+        await self._session.flush()
+        return employee
