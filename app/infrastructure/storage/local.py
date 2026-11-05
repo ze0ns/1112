@@ -231,6 +231,28 @@ class LocalFileStorage:
             raise NotFound("Указанный путь не является файлом") from exc
         return True
 
+    def remove_empty_dir(self, relative_dir: str) -> bool:
+        """Убрать пустой каталог внутри корня.
+
+        После сбоя загрузки (размер, MIME) или после отката транзакции на диске
+        остаётся ``tickets/<uuid>/`` без файлов. Молча плодить такие папки
+        нельзя: их количество растёт с каждым неудачным запросом.
+        """
+        if not relative_dir or "\x00" in relative_dir:
+            return False
+        try:
+            candidate = (self._root / relative_dir).resolve()
+        except ValueError:
+            return False
+        if candidate == self._root or not candidate.is_relative_to(self._root):
+            logger.warning("refused to remove path outside storage root: %r", relative_dir)
+            return False
+        try:
+            candidate.rmdir()
+        except OSError:  # каталог не пуст или уже удалён
+            return False
+        return True
+
     def _safe_path(self, relative_path: str) -> Path:
         """Только внутрь корня: ``../``, абсолютный путь и symlink наружу."""
         if not relative_path or "\x00" in relative_path:

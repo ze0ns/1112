@@ -387,3 +387,42 @@ class TestWithRealUploadFile:
         with pytest.raises(InvalidFileType):
             await storage.save(upload, "2026/11")
         assert files_under(root) == []
+
+
+class TestRemoveEmptyDir:
+    """Зачистка каталогов после сбоя: только внутри корня и только пустых."""
+
+    async def test_removes_the_created_ticket_dir(
+        self, storage: LocalFileStorage, root: Path
+    ) -> None:
+        await storage.save(FakeUpload(PNG), "tickets/abc")
+        created = root / "tickets" / "abc"
+        file = next(p for p in created.iterdir() if p.is_file())
+        file.unlink()
+
+        assert storage.remove_empty_dir("tickets/abc") is True
+        assert not created.exists()
+
+    async def test_refuses_non_empty_dir(self, storage: LocalFileStorage, root: Path) -> None:
+        await storage.save(FakeUpload(PNG), "tickets/full")
+
+        assert storage.remove_empty_dir("tickets/full") is False
+        assert (root / "tickets" / "full").is_dir()
+
+    async def test_refuses_missing_dir(self, storage: LocalFileStorage, root: Path) -> None:
+        root.mkdir(parents=True, exist_ok=True)
+        assert storage.remove_empty_dir("tickets/nope") is False
+
+    @pytest.mark.parametrize(
+        "path",
+        ["..", "../outside", "/tmp", "tickets/../../outside", "", "\x00"],
+    )
+    async def test_refuses_paths_outside_the_root(
+        self, storage: LocalFileStorage, root: Path, tmp_path: Path, path: str
+    ) -> None:
+        outside = tmp_path / "outside"
+        outside.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True)
+
+        assert storage.remove_empty_dir(path) is False
+        assert outside.exists()

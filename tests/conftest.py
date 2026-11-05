@@ -144,6 +144,18 @@ CategoryFactory = Callable[..., Awaitable[Category]]
 
 
 @pytest.fixture
+def commits(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """Счётчик реальных commit'ов: сервис владеет границей транзакции, репозиторий — нет."""
+    state = {"count": 0}
+
+    async def _counting_commit(*args: object, **kwargs: object) -> None:
+        state["count"] += 1
+
+    monkeypatch.setattr(session, "commit", _counting_commit)
+    return state
+
+
+@pytest.fixture
 def savepoint(session: AsyncSession):
     """Run a block that is expected to break the transaction, then undo it.
 
