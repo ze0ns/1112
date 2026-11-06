@@ -1,0 +1,101 @@
+# Пример production-конфигурации Nginx для Helpdesk (Debian 12).
+#
+# Пакеты:
+#   apt install nginx libnginx-mod-http-auth-spnego
+#   # модуль подключается автоматически через /etc/nginx/modules-enabled/*.conf
+#
+# Что важно:
+#   * SPNEGO включается ТОЛЬКО на точном location /api/auth/sso;
+#   * на всех остальных location заголовки X-Remote-User и X-SSO-Secret
+#     принудительно очищаются, иначе клиент подделает личность заявителя;
+#   * SSO_SHARED_SECRET приложения и $helpdesk_sso_secret обязаны совпадать;
+#   * сам секрет в этот файл не коммитится — он лежит в отдельном include.
+#
+# Проверка: nginx -t && systemctl reload nginx
+
+upstream helpdesk_app {
+    server 127.0.0.1:8000;
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    server_name helpdesk.corp.local;
+
+    # Assets отдаёт Nginx напрямую; страницы и API — FastAPI.
+    # Путь замените на каталог frontend/ из репозитория.
+    root /opt/helpdesk/frontend;
+    index index.html;
+
+    # 10 МиБ файл + multipart-обвязка.
+    client_max_body_size 12m;
+
+    # Секрет SSO не хранится в репозитории. Создайте файл:
+    #   set $helpdesk_sso_secret "то же значение, что SSO_SHARED_SECRET";
+    # и раскомментируйте include. Пустая строка = заголовок не пройдёт.
+    set $helpdesk_sso_secret "";
+    # include /etc/nginx/helpdesk-sso-secret.conf;
+
+    # Общие заголовки для всех проксируемых location.
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Клиент не может назначать себя: заголовки личности всегда пустые,
+    # кроме точного location SSO ниже.
+    proxy_set_header X-Remote-User "";
+    proxy_set_header X-SSO-Secret "";
+
+    # Единственная точка, где принимается Kerberos/SPNEGO.
+    location = /api/auth/sso {
+        auth_gssapi on;
+        # auth_gssapi_hostname $host;
+        # auth_gssapi_keytab /etc/nginx/helpdesk.keytab;
+
+        proxy_set_header X-Remote-User $remote_user;
+        proxy_set_header X-SSO-Secret $helpdesk_sso_secret;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_pass http://helpdesk_app;
+    }
+
+    # JWT-авторизация приложения. Заголовки личности унаследованы пустыми.
+    location /api/ {
+        proxy_pass http://helpdesk_app;
+        proxy_read_timeout 65s;
+    }
+
+    # Health-check для мониторинга; тоже без доверия к заголовкам клиента.
+    location = /healthz {
+        proxy_pass http://helpdesk_app;
+    }
+
+    # Собранные assets отдаёт Nginx напрямую.
+    location /assets/ {
+        try_files $uri =404;
+    }
+
+    location /static/ {
+        try_files $uri =404;
+    }
+
+    # Страницы отдаёт FastAPI: карта PAGES (/workspace/config -> admin.html)
+    # остаётся в одном месте и не дублируется в конфиге Nginx.
+    location / {
+        proxy_pass http://helpdesk_app;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+}

@@ -13,7 +13,10 @@ WORKDIR /app
 RUN useradd --uid 1001 --gid 0 --no-create-home --shell /usr/sbin/nologin app
 
 COPY pyproject.toml ./
+COPY alembic.ini ./alembic.ini
+COPY alembic ./alembic
 COPY app ./app
+COPY frontend ./frontend
 
 RUN pip install --no-cache-dir .
 

@@ -545,6 +545,7 @@ var Workspace = (function () {
       state.me = me;
       el("who").textContent = me.name;
       el("role").textContent = me.role === "admin" ? "администратор" : "инженер";
+      show(el("admin-link"), me.role === "admin");
       show(el("gate"), false);
       return me;
     }).catch(function (error) {
@@ -565,6 +566,7 @@ var Workspace = (function () {
     if (el("who")) {
       el("who").textContent = "";
     }
+    show(el("admin-link"), false);
     show(el("gate"), true);
     var gateError = el("gate-error");
     if (gateError) {

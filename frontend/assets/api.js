@@ -148,9 +148,9 @@ var Api = (function () {
     });
   }
 
-  function jsonStringify(body) {
+  function jsonStringify(body, method) {
     return {
-      method: "POST",
+      method: method || "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     };
@@ -158,6 +158,18 @@ var Api = (function () {
 
   function postJson(path, body) {
     return request(path, jsonStringify(body));
+  }
+
+  function putJson(path, body) {
+    return request(path, jsonStringify(body, "PUT"));
+  }
+
+  function patchJson(path, body) {
+    return request(path, jsonStringify(body, "PATCH"));
+  }
+
+  function deleteJson(path) {
+    return request(path, { method: "DELETE" });
   }
 
   /* OAuth2 password-форма ждёт x-www-form-urlencoded, не JSON. */
@@ -273,6 +285,9 @@ var Api = (function () {
     describeDetail: describeDetail,
     get: function (path) { return request(path); },
     postJson: postJson,
+    putJson: putJson,
+    patchJson: patchJson,
+    deleteJson: deleteJson,
     postForm: postForm,
     postMultipart: postMultipart,
     downloadBlob: downloadBlob,

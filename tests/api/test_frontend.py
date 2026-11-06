@@ -25,7 +25,7 @@ WORKSPACE = FRONTEND / "workspace"
 
 #: Первый строковой аргумент вызова Api.* — это путь к API.
 API_CALL = re.compile(
-    r"""Api\.(?:get|postJson|postForm|postMultipart|downloadBlob)\(\s*"([^"]+)\""""
+    r"""Api\.(?:get|postJson|putJson|patchJson|deleteJson|postForm|postMultipart|downloadBlob)\(\s*"([^"]+)\""""
 )
 DANGEROUS_DOM = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
 
@@ -80,7 +80,7 @@ class TestEndpointContract:
         assert 'var BASE = "/api"' in source
 
         used: set[str] = set()
-        for script in ("auth.js", "user.js", "workspace.js"):
+        for script in ("auth.js", "user.js", "workspace.js", "admin.js"):
             for literal in API_CALL.finditer((ASSETS / script).read_text(encoding="utf-8")):
                 used.add(literal.group(1).split("?", 1)[0])
 
@@ -110,7 +110,7 @@ class TestOutputSafety:
         ]
         assert offenders == []
 
-    @pytest.mark.parametrize("script", ("user.js", "workspace.js"))
+    @pytest.mark.parametrize("script", ("user.js", "workspace.js", "admin.js"))
     def test_data_is_rendered_through_text_content(self, script: str) -> None:
         source = (ASSETS / script).read_text(encoding="utf-8")
 
@@ -148,6 +148,7 @@ class TestClientMirrorsServerRules:
         staff_pages = {
             "login": (WORKSPACE / "login.html").read_text(encoding="utf-8"),
             "pool": (WORKSPACE / "index.html").read_text(encoding="utf-8"),
+            "admin": (WORKSPACE / "admin.html").read_text(encoding="utf-8"),
         }
         for name, html in staff_pages.items():
             assert 'data-token-key="helpdesk_staff_token"' in html, name
@@ -219,10 +220,15 @@ class TestWorkspacePages:
         assert 'data-workspace-page="pool"' in pool.text
         assert 'id="only-mine"' in pool.text and 'id="only-unassigned"' in pool.text
 
-    async def test_admin_page_is_still_absent(self, live_client: AsyncClient) -> None:
-        """Панель администратора — шаг 27, раньше она не должна появляться."""
-        response = await live_client.get("/workspace/config")
-        assert response.status_code == 404
+    async def test_admin_page_is_served(self, live_client: AsyncClient) -> None:
+        page = await live_client.get("/workspace/config")
+        script = await live_client.get("/assets/admin.js")
+
+        assert page.status_code == 200
+        assert 'data-workspace-page="admin"' in page.text
+        assert "/assets/admin.js" in page.text
+        assert script.status_code == 200
+        assert "javascript" in script.headers["content-type"]
 
     def test_login_posts_a_urlencoded_form(self) -> None:
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
@@ -280,3 +286,69 @@ class TestWorkspacePages:
 
         assert "if (state.selected) {" in workspace
         assert "refreshSelected().catch" in workspace
+
+
+class TestAdminPages:
+    @pytest.fixture(scope="class")
+    def page(self) -> str:
+        return (WORKSPACE / "admin.html").read_text(encoding="utf-8")
+
+    @pytest.fixture(scope="class")
+    def script(self) -> str:
+        return (ASSETS / "admin.js").read_text(encoding="utf-8")
+
+    def test_all_sections_are_present(self, page: str) -> None:
+        for tab in ("ldap", "smtp", "categories", "users", "employees"):
+            assert f'data-admin-tab="{tab}"' in page, tab
+            assert f'data-panel="{tab}"' in page, tab
+
+    def test_passwords_are_write_only(self, page: str, script: str) -> None:
+        # Поля есть, но ни одно не получает сохранённое значение.
+        assert page.count('type="password"') >= 2
+        assert 'el("ldap-password").value = "";' in script
+        assert 'el("smtp-password").value = "";' in script
+        assert "= cfg.bind_password;" not in script
+        assert "= cfg.password;" not in script
+        assert "Пароль задан" in script
+
+    def test_empty_password_means_do_not_change(self, script: str) -> None:
+        ldap = script.split("function saveLdap", 1)[1].split("function syncEmployees", 1)[0]
+        smtp = script.split("function saveSmtp", 1)[1].split("function testSmtp", 1)[0]
+        assert "if (password) {" in ldap and "payload.bind_password = password" in ldap
+        assert "if (password) {" in smtp and "payload.password = password" in smtp
+        # Пароль нового инженера — обязательное поле, это не «не менять».
+        users = script.split("function renderUserEditor", 1)[1].split("function renderUsers", 1)[0]
+        assert "if (password.value) {" in users
+
+    def test_sync_and_test_email_buttons(self, script: str, page: str) -> None:
+        assert 'Api.postJson("/admin/employees/sync"' in script
+        assert 'Api.postJson("/admin/config/smtp/test"' in script
+        assert 'id="ldap-sync"' in page
+        assert 'id="smtp-test-form"' in page
+
+    def test_crud_endpoints_match_the_admin_api(self, script: str) -> None:
+        assert 'Api.get("/admin/config/ldap")' in script
+        assert 'Api.putJson("/admin/config/ldap"' in script
+        assert 'Api.get("/admin/config/smtp")' in script
+        assert 'Api.putJson("/admin/config/smtp"' in script
+        assert 'Api.get("/admin/categories")' in script
+        assert 'Api.postJson("/admin/categories"' in script
+        assert 'Api.patchJson("/admin/categories/"' in script
+        assert 'Api.deleteJson("/admin/categories/"' in script
+        assert 'Api.get("/admin/users?' in script
+        assert 'Api.postJson("/admin/users"' in script
+        assert 'Api.patchJson("/admin/users/"' in script
+        assert 'Api.get("/admin/employees?' in script
+
+    def test_only_admin_can_use_the_page(self, script: str) -> None:
+        assert 'me.role !== "admin"' in script
+        assert "Эта страница доступна только администратору" in script
+
+    def test_pool_links_to_admin_only_for_admin(self) -> None:
+        worker = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert 'href="/workspace/config"' in html
+        assert 'id="admin-link"' in html
+        assert 'show(el("admin-link"), me.role === "admin")' in worker
+        assert 'show(el("admin-link"), false);' in worker
