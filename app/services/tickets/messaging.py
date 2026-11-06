@@ -131,4 +131,4 @@ class TicketMessageService:
         if ticket.status is TicketStatus.NEW:
             raise Conflict("Сначала возьмите тикет в работу")
         if ticket.status is TicketStatus.CLOSED:
-            raise Conflict("Тикет закрыт: снова возьмите его в работу")
+            raise Conflict("Тикет закрыт: возобновить переписку может только заявитель")

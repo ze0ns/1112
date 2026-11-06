@@ -1,10 +1,11 @@
 /*
  * Единая обёртка обращений к API.
  *
- * Токен лежит в localStorage под ключом helpdesk_token и уходит только как
- * `Authorization: Bearer …`. 401 трактуется однозначно: токен недействителен,
- * значит его надо стереть и попросить страницу перезапустить доменный вход,
- * а не показывать «неверный пароль».
+ * Токен лежит в localStorage и уходит только как `Authorization: Bearer …`.
+ * Ключ выбирает страница через data-token-key: у заявителя и ИТ-отдела разные
+ * сессии, хотя origin и localStorage общие. 401 трактуется однозначно: токен
+ * недействителен, значит его надо стереть и попросить страницу перезапустить
+ * вход, а не показывать «неверный пароль».
  *
  * Файлы отдаются и загружаются исключительно через fetch: ссылка <a href> не
  * приложит заголовок авторизации, а запрос без токена — 401.
@@ -12,8 +13,19 @@
 var Api = (function () {
   "use strict";
 
-  var TOKEN_KEY = "helpdesk_token";
+  var DEFAULT_TOKEN_KEY = "helpdesk_token";
   var BASE = "/api";
+
+  /*
+   * Страница сама объявляет, в каком ключе хранится её сессия:
+   * data-token-key="helpdesk_staff_token" на <body> рабочего места.
+   * Один origin и общий localStorage иначе переносили бы доменный токен
+   * заявителя в сессию ИТ-отдела (и наоборот).
+   */
+  function tokenKey() {
+    var body = window.document.body;
+    return (body && body.getAttribute("data-token-key")) || DEFAULT_TOKEN_KEY;
+  }
 
   var MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
   // Зеркало серверного whitelist (infrastructure/storage/local.py): проверка на
@@ -39,7 +51,7 @@ var Api = (function () {
 
   function getToken() {
     try {
-      return window.localStorage.getItem(TOKEN_KEY);
+      return window.localStorage.getItem(tokenKey());
     } catch (e) {
       return null;
     }
@@ -48,9 +60,9 @@ var Api = (function () {
   function setToken(token) {
     try {
       if (token) {
-        window.localStorage.setItem(TOKEN_KEY, token);
+        window.localStorage.setItem(tokenKey(), token);
       } else {
-        window.localStorage.removeItem(TOKEN_KEY);
+        window.localStorage.removeItem(tokenKey());
       }
     } catch (e) {
       /* приватный режим: работаем без сохранения сессии */
@@ -250,7 +262,8 @@ var Api = (function () {
   var hooks = { onUnauthorized: null };
 
   return {
-    TOKEN_KEY: TOKEN_KEY,
+    TOKEN_KEY: DEFAULT_TOKEN_KEY,
+    tokenKey: tokenKey,
     MAX_UPLOAD_BYTES: MAX_UPLOAD_BYTES,
     ALLOWED_MIME: ALLOWED_MIME,
     ApiError: ApiError,

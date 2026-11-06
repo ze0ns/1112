@@ -21,6 +21,7 @@ from app.main import create_app
 
 FRONTEND = Path("frontend")
 ASSETS = FRONTEND / "assets"
+WORKSPACE = FRONTEND / "workspace"
 
 #: Первый строковой аргумент вызова Api.* — это путь к API.
 API_CALL = re.compile(
@@ -56,7 +57,7 @@ class TestServing:
         for script in ("/assets/api.js", "/assets/auth.js", "/assets/user.js"):
             assert script in response.text, script
 
-    @pytest.mark.parametrize("asset", ("api.js", "auth.js", "user.js"))
+    @pytest.mark.parametrize("asset", ("api.js", "auth.js", "user.js", "workspace.js"))
     async def test_scripts_are_served_from_assets(
         self, live_client: AsyncClient, asset: str
     ) -> None:
@@ -79,7 +80,7 @@ class TestEndpointContract:
         assert 'var BASE = "/api"' in source
 
         used: set[str] = set()
-        for script in ("auth.js", "user.js"):
+        for script in ("auth.js", "user.js", "workspace.js"):
             for literal in API_CALL.finditer((ASSETS / script).read_text(encoding="utf-8")):
                 used.add(literal.group(1).split("?", 1)[0])
 
@@ -109,8 +110,9 @@ class TestOutputSafety:
         ]
         assert offenders == []
 
-    def test_data_is_rendered_through_text_content(self) -> None:
-        source = (ASSETS / "user.js").read_text(encoding="utf-8")
+    @pytest.mark.parametrize("script", ("user.js", "workspace.js"))
+    def test_data_is_rendered_through_text_content(self, script: str) -> None:
+        source = (ASSETS / script).read_text(encoding="utf-8")
 
         assert source.count("textContent") >= 10
         # Пользовательские поля не пишутся атрибутом, который парсится как HTML.
@@ -137,8 +139,22 @@ class TestClientMirrorsServerRules:
     def test_token_storage_key_matches_the_contract(self) -> None:
         source = (ASSETS / "api.js").read_text(encoding="utf-8")
 
-        assert 'var TOKEN_KEY = "helpdesk_token"' in source
+        assert 'var DEFAULT_TOKEN_KEY = "helpdesk_token"' in source
+        assert 'body.getAttribute("data-token-key")' in source
         assert 'headers.Authorization = "Bearer " + token' in source
+
+    def test_contours_do_not_share_one_session_slot(self) -> None:
+        """Один origin: без раздельных ключей токен заявителя попал бы в рабочее место."""
+        staff_pages = {
+            "login": (WORKSPACE / "login.html").read_text(encoding="utf-8"),
+            "pool": (WORKSPACE / "index.html").read_text(encoding="utf-8"),
+        }
+        for name, html in staff_pages.items():
+            assert 'data-token-key="helpdesk_staff_token"' in html, name
+
+        applicant = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        assert "data-token-key" not in applicant
+        assert "helpdesk_staff_token" not in applicant
 
     def test_polling_interval_is_five_seconds_and_stops_on_closed(self) -> None:
         source = (ASSETS / "user.js").read_text(encoding="utf-8")
@@ -189,3 +205,78 @@ class TestSessionFlow:
 
         assert 'href="/workspace"' in html
         assert 'session.me.kind === "user"' in user
+
+
+class TestWorkspacePages:
+    async def test_login_and_pool_are_served(self, live_client: AsyncClient) -> None:
+        login = await live_client.get("/workspace/login")
+        pool = await live_client.get("/workspace")
+
+        assert login.status_code == 200
+        assert 'data-workspace-page="login"' in login.text
+        assert "/assets/workspace.js" in login.text
+        assert pool.status_code == 200
+        assert 'data-workspace-page="pool"' in pool.text
+        assert 'id="only-mine"' in pool.text and 'id="only-unassigned"' in pool.text
+
+    async def test_admin_page_is_still_absent(self, live_client: AsyncClient) -> None:
+        """Панель администратора — шаг 27, раньше она не должна появляться."""
+        response = await live_client.get("/workspace/config")
+        assert response.status_code == 404
+
+    def test_login_posts_a_urlencoded_form(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        api = (ASSETS / "api.js").read_text(encoding="utf-8")
+
+        assert 'Api.postForm("/auth/login"' in workspace
+        assert "application/x-www-form-urlencoded" in api
+
+    def test_employee_token_is_not_accepted_as_a_staff_session(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'me.kind !== "user"' in workspace
+        assert workspace.count("Api.clearToken();") >= 2
+
+    def test_action_buttons_follow_the_backend_transition_rules(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'ticket.status === "new" && !ticket.assignee_id' in workspace
+        assert 'ticket.status !== "in_progress"' in workspace
+        assert "ticket.assignee_id === state.me.id" in workspace
+        assert "isAdmin() ||" in workspace
+
+    def test_mutually_exclusive_pool_flags(self) -> None:
+        """«Мои» + «свободные» на сервере дают пустой выбор — фронд это исключает."""
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert "unassigned.checked = false;" in workspace
+        assert "mine.checked = false;" in workspace
+
+    def test_polling_and_download_path(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert "POLL_INTERVAL_MS = 5000" in workspace
+        assert 'ticket.status !== "closed"' in workspace
+        assert "Api.downloadBlob(" in workspace
+        # отдача вложений — общий маршрут, доступный владельцу и staff
+        assert '"/tickets/" + encodeURIComponent(ticketId) + "/attachments/"' in workspace
+        assert "document.hidden" in workspace
+
+    def test_logout_clears_the_staff_session(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'window.location.assign("/workspace/login")' in workspace
+        assert "Api.clearToken();" in workspace
+
+    def test_empty_notices_are_hidden_when_content_exists(self) -> None:
+        """show() снимает hidden при true: перевёрнутый флаг скрывал бы переписку."""
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'show(el("messages-empty"), (ticket.messages || []).length === 0)' in workspace
+        assert 'show(el("attachments-empty"), list.length === 0)' in workspace
+
+    def test_returning_to_the_tab_refreshes_the_open_card(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert "if (state.selected) {" in workspace
+        assert "refreshSelected().catch" in workspace

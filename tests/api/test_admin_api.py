@@ -252,19 +252,26 @@ class TestWorkspacePool:
     async def test_detail_and_missing(
         self, client: AsyncClient, engineer, ticket_factory, employee_factory
     ) -> None:
-        applicant = await employee_factory(username="own")
+        applicant = await employee_factory(
+            username="own", phone="+7 999 000-11-22", department="Бухгалтерия"
+        )
         ticket = await ticket_factory(employee=applicant)
         headers = bearer(as_staff(engineer))
 
         detail = await client.get(f"/api/workspace/tickets/{ticket.id}", headers=headers)
+        pool = await client.get("/api/workspace/tickets", headers=headers)
         unknown = await client.get(f"/api/workspace/tickets/{UUID(int=1)}", headers=headers)
         malformed = await client.get("/api/workspace/tickets/не-tикет", headers=headers)
 
         assert detail.status_code == 200
-        assert (
-            detail.json()["employee"]["display_name"]
-            == applicant.last_name + " " + applicant.first_name
-        )
+        card = detail.json()
+        assert card["employee"]["display_name"] == applicant.last_name + " " + applicant.first_name
+        # Инженер должен видеть, как связаться с заявителем.
+        assert card["employee"]["phone"] == "+7 999 000-11-22"
+        assert card["employee"]["department"] == "Бухгалтерия"
+        assert card["employee"]["email"] == "ivanov@corp.local"
+        # В пункте списка контакты не нужны и не должны утекать.
+        assert "phone" not in pool.json()["items"][0]["employee"]
         assert unknown.status_code == 404
         assert malformed.status_code == 422
 

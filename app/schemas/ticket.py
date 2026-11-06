@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.infrastructure.db.models.enums import TicketAction, TicketStatus
 from app.schemas.attachment import AttachmentRead
 from app.schemas.category import CategoryRead
-from app.schemas.employee import EmployeeShort
+from app.schemas.employee import EmployeeRead, EmployeeShort
 from app.schemas.message import MessageRead
 from app.schemas.user import UserShort
 
@@ -79,6 +79,10 @@ class TicketDetail(TicketRead):
     списка (``TicketRead``) обязана остаться на этом классе, иначе будет ошибка.
     """
 
+    # Инженеру нужны контакты заявителя (ТЗ: справочник используется для
+    # отображения контактных данных), поэтому карточка расширяет короткую
+    # карточку из пункта списка. Заявитель видит здесь только свои же данные.
+    employee: EmployeeRead
     description: str
     messages: list[MessageRead] = []
     logs: list[LogRead] = []
