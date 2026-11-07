@@ -15,9 +15,13 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from itertools import count
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -27,6 +31,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 import app.infrastructure.db.models  # noqa: F401  (registers models on Base.metadata)
+from app.api.deps import get_session, get_storage
 from app.core.config import settings
 from app.infrastructure.db.base import Base
 from app.infrastructure.db.models import (
@@ -37,6 +42,9 @@ from app.infrastructure.db.models import (
     User,
     UserRole,
 )
+from app.infrastructure.storage.local import LocalFileStorage
+from app.main import create_app
+from app.services import notifications
 
 _SEQUENCE = count(1)
 
@@ -240,3 +248,65 @@ async def engineer(session: AsyncSession, user_factory: UserFactory) -> User:
 @pytest.fixture
 async def admin(session: AsyncSession, user_factory: UserFactory) -> User:
     return await user_factory(login="odmin", role=UserRole.ADMIN, full_name="Administrator")
+
+
+# -- HTTP / E2E --------------------------------------------------------------
+# The application is built by the real factory, so E2E tests exercise routers,
+# dependencies, error handlers and response schemas rather than a hand-written
+# subset. Only two seams are replaced: the session (the test transaction) and
+# the upload root (a tmp directory).
+
+
+@pytest.fixture
+def storage(tmp_path: Path) -> LocalFileStorage:
+    root = tmp_path / "uploads"
+    store = LocalFileStorage(root, max_size=settings.max_upload_size)
+    store.ensure_root()
+    return store
+
+
+@pytest.fixture
+def api_app(session: AsyncSession, storage: LocalFileStorage) -> FastAPI:
+    """Real ``create_app()`` wired to the test session and a temporary storage."""
+    application = create_app()
+    application.dependency_overrides[get_session] = lambda: session
+    application.dependency_overrides[get_storage] = lambda: storage
+    application.state.storage = storage
+    return application
+
+
+@pytest.fixture
+async def api_client(api_app: FastAPI) -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=api_app)
+    async with AsyncClient(transport=transport, base_url="http://helpdesk.test") as client:
+        yield client
+
+
+@pytest.fixture
+def mail_outbox(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Record notification jobs instead of letting them open a real DB session.
+
+    ``BackgroundTasks`` runs *after* the response, and the production job uses
+    its own ``SessionFactory`` (bound to ``DATABASE_URL``). In tests that would
+    touch the development database, so the seam is replaced at the dispatch
+    point: the E2E test still verifies which notifications were scheduled and
+    with which ids.
+    """
+    calls: dict[str, list[tuple[str, ...]]] = {"created": [], "message": [], "status": []}
+
+    def _record(kind: str):
+        def _inner(*args: str) -> None:
+            calls[kind].append(args)
+
+        return _inner
+
+    monkeypatch.setattr(
+        notifications,
+        "jobs",
+        SimpleNamespace(
+            send_ticket_created=_record("created"),
+            send_message=_record("message"),
+            send_status_changed=_record("status"),
+        ),
+    )
+    return SimpleNamespace(**calls)
