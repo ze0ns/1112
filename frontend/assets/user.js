@@ -478,7 +478,10 @@ var HelpdeskUser = (function () {
       Auth.logout();
     });
     el("gate-retry").addEventListener("click", function () {
-      Auth.retry().then(afterLogin);
+      // Успешный вход сам вызовет afterLogin через подписку на сессию.
+      // Вызывать его здесь безусловно нельзя: при 401 категории и заявки
+      // уйдут без токена и покажут «Требуется Bearer-токен» вместо причины.
+      Auth.retry();
     });
     el("gate-dev-form").addEventListener("submit", function (event) {
       event.preventDefault();
@@ -524,6 +527,9 @@ var HelpdeskUser = (function () {
 
   var started = false;
   function afterLogin() {
+    if (!Api.getToken() || !state.me || state.me.kind !== "employee") {
+      return Promise.resolve(null);
+    }
     if (started) {
       return Promise.resolve(null);
     }

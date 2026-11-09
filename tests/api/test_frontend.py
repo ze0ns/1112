@@ -192,6 +192,12 @@ class TestSessionFlow:
         assert "function bootstrap()" in auth
         assert "function logout()" in auth
 
+    def test_retry_never_loads_data_without_a_token(self) -> None:
+        user = (ASSETS / "user.js").read_text(encoding="utf-8")
+
+        assert "Auth.retry().then(afterLogin)" not in user
+        assert "if (!Api.getToken() || !state.me" in user
+
     def test_page_exposes_the_domain_login_gate(self) -> None:
         html = (FRONTEND / "index.html").read_text(encoding="utf-8")
 

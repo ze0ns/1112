@@ -100,6 +100,7 @@ var Auth = (function () {
 
   function retry() {
     Api.clearToken();
+    setSession({ me: null, status: "pending", error: null });
     return viaSso().catch(failedSso);
   }
 
