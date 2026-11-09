@@ -84,7 +84,7 @@ Services сами вызывают `await session.commit()` после мута�
 ## 6. Аутентификация и безопасность
 - JWT: `sub` (UUID), `kind` (employee|user), `role`, `name`, `iat`, `exp`, `iss=helpdesk`; PyJWT, HS256, TTL 12 ч.
 - `get_current_principal` проверяет подпись, срок, наличие активной записи; роли: `require_employee`, `require_staff`, `require_admin`.
-- SSO: только `GET /api/auth/sso` читает `X-Remote-User`; если задан `SSO_SHARED_SECRET`, обязателен `X-SSO-Secret`. Nginx обязан очищать входящие заголовки от клиента.
+- SSO: только `GET /api/auth/sso` читает `X-Remote-User`; если задан `SSO_SHARED_SECRET`, обязателен `X-SSO-Secret`. Nginx обязан очищать входящие заголовки от клиента. Вне production и при пустом `SSO_SHARED_SECRET` допускается резервный `?username=` для локальной разработки; в production и при заданном секрете параметр игнорируется.
 - Если сотрудника нет — асинхронный импорт из AD (`asyncio.to_thread` вокруг sync ldap3), затем выдача токена. AD недоступен — 502, пользователь не найден — 401.
 - Пароли: passlib bcrypt (pin `bcrypt==4.0.1`), минимум 10 символов. Локальный вход — `OAuth2PasswordRequestForm`.
 - Файлы: лимит 10 МБ потоково, whitelist MIME, UUID-имя, проверка `Path.resolve().is_relative_to(root)`, отдача через FileResponse.

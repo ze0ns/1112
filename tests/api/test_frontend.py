@@ -195,9 +195,29 @@ class TestSessionFlow:
     def test_page_exposes_the_domain_login_gate(self) -> None:
         html = (FRONTEND / "index.html").read_text(encoding="utf-8")
 
-        for element_id in ("gate", "gate-error", "gate-retry", "to-workspace", "who", "logout"):
+        for element_id in (
+            "gate",
+            "gate-error",
+            "gate-retry",
+            "gate-dev-form",
+            "gate-username",
+            "gate-dev-submit",
+            "to-workspace",
+            "who",
+            "logout",
+        ):
             assert f'id="{element_id}"' in html, element_id
-        # Ни одного поля логина: заявитель аутентифицируется доменом.
+        # Паролей нет: заявитель аутентифицируется доменом, а не локальной формой.
+        assert 'type="password"' not in html
+
+    def test_dev_login_is_a_passwordless_fallback(self) -> None:
+        html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        auth = (ASSETS / "auth.js").read_text(encoding="utf-8")
+
+        assert "devLogin" in auth
+        assert '"/auth/sso?username="' in auth
+        assert 'headers.get("X-Dev-Login") === "1"' in auth
+        assert 'id="gate-dev-form"' in html
         assert 'type="password"' not in html
 
     def test_staff_is_pointed_to_the_workspace(self) -> None:

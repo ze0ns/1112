@@ -50,6 +50,44 @@ var Auth = (function () {
     });
   }
 
+  /*
+   * Резервный вход заявителя для локальной разработки. Сервер принимает
+   * ?username= только вне production и только пока не задан SSO_SHARED_SECRET.
+   * Поэтому форма показывается лишь тогда, когда сервер сам прислал
+   * X-Dev-Login в ответе на настоящий SSO; в боевом контуре заголовка нет.
+   */
+  function devLogin(username) {
+    return Api.get("/auth/sso?username=" + encodeURIComponent(username)).then(function (payload) {
+      Api.setToken(payload.access_token);
+      return me();
+    }).catch(function (error) {
+      setSession({
+        me: null,
+        status: "error",
+        error: error && error.message ? error.message : "Не удалось войти по логину",
+        devLogin: true
+      });
+      return null;
+    });
+  }
+
+  function failedSso(error) {
+    var devLogin = Boolean(
+      error &&
+      error.status === 401 &&
+      error.headers &&
+      typeof error.headers.get === "function" &&
+      error.headers.get("X-Dev-Login") === "1"
+    );
+    setSession({
+      me: null,
+      status: "error",
+      error: error && error.message ? error.message : "Доменный вход не удался",
+      devLogin: devLogin
+    });
+    return null;
+  }
+
   /* Стартовый вход: сначала сохранённый токен, затем прозрачный SSO. */
   function bootstrap() {
     setSession({ me: null, status: "pending", error: null });
@@ -57,26 +95,12 @@ var Auth = (function () {
     return restore.catch(function () {
       Api.clearToken();
       return viaSso();
-    }).catch(function (error) {
-      setSession({
-        me: null,
-        status: "error",
-        error: error && error.message ? error.message : "Доменный вход не удался"
-      });
-      return null;
-    });
+    }).catch(failedSso);
   }
 
   function retry() {
     Api.clearToken();
-    return viaSso().catch(function (error) {
-      setSession({
-        me: null,
-        status: "error",
-        error: error && error.message ? error.message : "Доменный вход не удался"
-      });
-      return null;
-    });
+    return viaSso().catch(failedSso);
   }
 
   /* «Выйти» при SSO = стереть токен: свежий билет запросится заново. */
@@ -98,6 +122,7 @@ var Auth = (function () {
   return {
     bootstrap: bootstrap,
     retry: retry,
+    devLogin: devLogin,
     logout: logout,
     subscribe: subscribe,
     current: function () {

@@ -2,7 +2,10 @@
 
 Разделение контуров намеренное: ``/login`` не знает про AD и работает даже при
 мёртвых контроллерах домена, ``/sso`` не знает паролей и доступен только через
-доверенный Nginx.
+доверенный Nginx. Единственное исключение — локальная разработка без
+``SSO_SHARED_SECRET``: там ``/sso?username=`` позволяет открыть страницу
+заявителя, не поднимая Kerberos. В production и при заданном секрете параметр
+игнорируется.
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ from __future__ import annotations
 import hmac
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import AuthServiceDep, PrincipalDep
@@ -35,11 +38,37 @@ def _require_trusted_proxy(secret: str | None) -> None:
     боевой контур случайно остаётся без проверки доверия.
     """
     if settings.sso_shared_secret is None:
-        if settings.environment.lower() == "production":
+        if settings.environment.strip().lower() == "production":
             raise Forbidden("SSO отключён: настройте SSO_SHARED_SECRET между Nginx и приложением")
         return
     if not secret or not hmac.compare_digest(secret, settings.sso_shared_secret):
         raise Forbidden("SSO доступен только через доверенный веб-прокси")
+
+
+def _dev_login_allowed() -> bool:
+    """Локальный вход заявителя по логину — только в разработке.
+
+    Боевой контур обязан получать личность от Nginx/SPNEGO. Если общий секрет
+    задан, даже в development запрос без него не должен подменять прокси:
+    иначе тестовый стенд перестаёт проверять тот же контракт, что и production.
+    """
+    return (
+        settings.environment.strip().lower() != "production" and settings.sso_shared_secret is None
+    )
+
+
+def _missing_identity_headers() -> dict[str, str]:
+    """401 сообщает фронтенду, можно ли показать форму dev-входа.
+
+    ``WWW-Authenticate`` обязателен по контракту; ``X-Dev-Login`` — не секрет,
+    а признак того, что сервер действительно примет ``?username=``. В
+    production заголовка нет, поэтому форма не появится даже при сбое Kerberos
+    за правильно настроенным Nginx.
+    """
+    headers = {"WWW-Authenticate": "Bearer"}
+    if _dev_login_allowed():
+        headers["X-Dev-Login"] = "1"
+    return headers
 
 
 @router.post(
@@ -61,14 +90,29 @@ async def sso(
     request: Request,
     service: AuthServiceDep,
     sso_secret: Annotated[str | None, Header(alias=SSO_SECRET_HEADER)] = None,
+    username: Annotated[
+        str | None,
+        Query(
+            max_length=150,
+            description=(
+                "Логин заявителя для локальной разработки; учитывается только "
+                "вне production и без SSO_SHARED_SECRET"
+            ),
+        ),
+    ] = None,
 ) -> TokenResponse:
     _require_trusted_proxy(sso_secret)
-    username = (request.headers.get(settings.sso_header) or "").strip()
-    if not username:
+    identity = (request.headers.get(settings.sso_header) or "").strip()
+    if not identity and _dev_login_allowed():
+        identity = (username or "").strip()
+    if not identity:
         # Проверка порядка: сначала доверие к прокси, потом всё остальное.
-        raise Unauthorized("Имя пользователя не получено от прокси")
+        raise Unauthorized(
+            "Имя пользователя не получено от прокси",
+            headers=_missing_identity_headers(),
+        )
 
-    employee = await service.resolve_sso(username)
+    employee = await service.resolve_sso(identity)
     return service.token_response(principal_for_employee(employee))
 
 

@@ -291,6 +291,80 @@ class TestSso:
         assert response.status_code == 200
         assert create_access_token and employee.id is not None
 
+    async def test_dev_login_is_advertised_only_outside_production(
+        self,
+        client: AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "environment", "development")
+        monkeypatch.setattr(settings, "sso_shared_secret", None)
+
+        available = await client.get("/api/auth/sso")
+        assert available.status_code == 401
+        assert available.headers["X-Dev-Login"] == "1"
+
+        monkeypatch.setattr(settings, "environment", "production")
+        monkeypatch.setattr(settings, "sso_shared_secret", "proxy-secret")
+        hidden = await client.get(
+            "/api/auth/sso",
+            headers={"X-SSO-Secret": "proxy-secret"},
+        )
+
+        assert hidden.status_code == 401
+        assert "X-Dev-Login" not in hidden.headers
+
+    async def test_dev_username_query_works_outside_production(
+        self,
+        client: AsyncClient,
+        employee_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        employee = await employee_factory(username="dev-login")
+        monkeypatch.setattr(settings, "environment", "development")
+        monkeypatch.setattr(settings, "sso_shared_secret", None)
+
+        response = await client.get("/api/auth/sso", params={"username": "dev-login"})
+
+        assert response.status_code == 200
+        token = response.json()["access_token"]
+        me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.json()["id"] == str(employee.id)
+        assert me.json()["kind"] == "employee"
+
+    async def test_dev_username_query_is_ignored_in_production(
+        self,
+        client: AsyncClient,
+        employee_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await employee_factory(username="dev-prod")
+        monkeypatch.setattr(settings, "environment", "production")
+        monkeypatch.setattr(settings, "sso_shared_secret", "proxy-secret")
+
+        response = await client.get(
+            "/api/auth/sso",
+            params={"username": "dev-prod"},
+            headers={"X-SSO-Secret": "proxy-secret"},
+        )
+
+        assert response.status_code == 401
+        assert "не получено" in response.json()["detail"]
+
+    async def test_dev_username_query_requires_no_proxy_secret(
+        self,
+        client: AsyncClient,
+        employee_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await employee_factory(username="dev-guarded")
+        monkeypatch.setattr(settings, "environment", "development")
+        monkeypatch.setattr(settings, "sso_shared_secret", "proxy-secret")
+
+        response = await client.get("/api/auth/sso", params={"username": "dev-guarded"})
+
+        assert response.status_code == 403
+        assert "доверенный веб-прокси" in response.json()["detail"]
+
     async def test_unknown_employee_is_imported_from_ad(
         self, client: AsyncClient, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:

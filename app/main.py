@@ -70,6 +70,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         storage.root,
         settings.frontend_dir,
     )
+    if not is_production() and settings.sso_shared_secret is None:
+        logger.warning(
+            "applicant dev login is enabled via GET /api/auth/sso?username=<login>; "
+            "do not expose this instance outside a trusted network"
+        )
     try:
         yield
     finally:

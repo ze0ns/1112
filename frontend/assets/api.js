@@ -40,11 +40,12 @@ var Api = (function () {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ];
 
-  function ApiError(message, status, detail) {
+  function ApiError(message, status, detail, headers) {
     this.name = "ApiError";
     this.message = message;
     this.status = status;
     this.detail = detail;
+    this.headers = headers || null;
   }
   ApiError.prototype = Object.create(Error.prototype);
   ApiError.prototype.constructor = ApiError;
@@ -138,7 +139,8 @@ var Api = (function () {
           throw new ApiError(
             describeDetail(payload, "Сервер ответил " + response.status),
             response.status,
-            payload && payload.detail
+            payload && payload.detail,
+            response.headers
           );
         }
         return payload;
@@ -209,9 +211,19 @@ var Api = (function () {
           handleUnauthorized();
         }
         return response.json().then(function (payload) {
-          throw new ApiError(describeDetail(payload, "Файл недоступен"), response.status, null);
+          throw new ApiError(
+            describeDetail(payload, "Файл недоступен"),
+            response.status,
+            null,
+            response.headers
+          );
         }, function () {
-          throw new ApiError("Файл недоступен (" + response.status + ")", response.status, null);
+          throw new ApiError(
+            "Файл недоступен (" + response.status + ")",
+            response.status,
+            null,
+            response.headers
+          );
         });
       }
       var name = suggestedName || filenameFromDisposition(response.headers.get("content-disposition"));

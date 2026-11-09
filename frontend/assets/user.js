@@ -429,6 +429,10 @@ var HelpdeskUser = (function () {
     var staff = Boolean(session.me && session.me.kind === "user");
     el("gate").classList.toggle("hidden", session.status === "authenticated" && isApplicant);
     el("to-workspace").classList.toggle("hidden", !staff);
+    var devForm = el("gate-dev-form");
+    if (devForm) {
+      devForm.classList.toggle("hidden", !session.devLogin);
+    }
 
     var gateError = el("gate-error");
     if (session.status === "error" || session.status === "expired") {
@@ -475,6 +479,19 @@ var HelpdeskUser = (function () {
     });
     el("gate-retry").addEventListener("click", function () {
       Auth.retry().then(afterLogin);
+    });
+    el("gate-dev-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var username = el("gate-username").value.trim();
+      if (!username) {
+        el("gate-error").textContent = "Укажите доменный логин";
+        return;
+      }
+      var button = el("gate-dev-submit");
+      button.disabled = true;
+      Auth.devLogin(username).then(function () {
+        button.disabled = false;
+      });
     });
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
