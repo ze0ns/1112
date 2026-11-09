@@ -28,3 +28,6 @@ uploads/
 .DS_Store
 .idea/
 .vscode/
+
+# Kerberos keytabs
+*.keytab
