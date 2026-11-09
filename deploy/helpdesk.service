@@ -1,0 +1,16 @@
+[Unit]
+Description=Helpdesk FastAPI (1112.ptgs.ru)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/srv/1112
+EnvironmentFile=/srv/1112/.env
+ExecStart=/srv/1112/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
