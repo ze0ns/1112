@@ -321,6 +321,19 @@ class TestWorkspacePages:
         assert 'data-tab="assignee"' not in html
         assert 'data-tab="history"' not in html
 
+    def test_ticket_actions_are_next_to_the_reply_button(self) -> None:
+        """«Взять в работу» и «Закрыть» стоят в одном ряду с ответом."""
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        markers = ['id="reply-body"', 'id="reply-submit"', 'id="take"', 'id="close"']
+        positions = [html.index(marker) for marker in markers]
+        assert positions == sorted(positions)
+        assert html.index('id="take"') < html.index("</form>")
+        # Подсказки разделены: доступность ответа — у поля, действия — у кнопок.
+        assert "var hints = [takeHint(ticket), closeHint(ticket)]" in workspace
+        assert 'el("reply-hint").textContent = replyHint' in workspace
+
     def test_mutually_exclusive_pool_flags(self) -> None:
         """«Мои» + «свободные» на сервере дают пустой выбор — фронд это исключает."""
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")

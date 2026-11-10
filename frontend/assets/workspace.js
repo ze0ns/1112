@@ -442,11 +442,15 @@ var Workspace = (function () {
     el("reply-body").disabled = !canAnswer(ticket);
     reply.disabled = !canAnswer(ticket) || state.busy;
 
-    var hints = [takeHint(ticket), closeHint(ticket), answerHint(ticket)].filter(function (text) {
+    var hints = [takeHint(ticket), closeHint(ticket)].filter(function (text) {
       return text;
     });
-    el("actions-hint").textContent = hints.join(" ");
-    el("reply-hint").textContent = answerHint(ticket);
+    var actionsHint = hints.join(" ");
+    var replyHint = answerHint(ticket);
+    el("actions-hint").textContent = actionsHint;
+    el("reply-hint").textContent = replyHint;
+    show(el("actions-hint"), Boolean(actionsHint));
+    show(el("reply-hint"), Boolean(replyHint));
   }
 
   function loadAssignees() {
