@@ -304,6 +304,23 @@ class TestWorkspacePages:
         assert '["Исполнитель",' not in workspace
         assert "function renderAssigneeInfo(ticket)" in workspace
 
+    def test_assignee_and_history_are_separate_tabs(self) -> None:
+        """Разделы карточки — вкладки, независимые от фильтра пула."""
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        for name in ("ticket", "assignee", "history"):
+            assert f'data-detail-tab="{name}"' in html
+            assert f'data-detail-panel="{name}"' in html
+        assert 'id="detail-panel-assignee"' in html
+        assert 'id="detail-panel-history"' in html
+        assert "function renderDetailTabs()" in workspace
+        assert 'state.detailTab = "ticket"' in workspace
+        # Статусные фильтры остаются на data-tab: атрибуты вкладок разные,
+        # иначе renderTabs() перекрасил бы разделы карточки.
+        assert 'data-tab="assignee"' not in html
+        assert 'data-tab="history"' not in html
+
     def test_mutually_exclusive_pool_flags(self) -> None:
         """«Мои» + «свободные» на сервере дают пустой выбор — фронд это исключает."""
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")

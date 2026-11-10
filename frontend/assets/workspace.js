@@ -27,7 +27,8 @@ var Workspace = (function () {
     tick: 0,
     timer: null,
     busy: false,
-    assignees: null
+    assignees: null,
+    detailTab: "ticket"
   };
 
   function el(id) {
@@ -360,6 +361,20 @@ var Workspace = (function () {
     });
   }
 
+  function renderDetailTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-detail-tab]"), function (button) {
+      var name = button.getAttribute("data-detail-tab") || "ticket";
+      var active = name === state.detailTab;
+      button.className = "detail-tab px-3 py-1.5 rounded-t text-sm border-b-2 " + (
+        active
+          ? "border-blue-700 text-blue-800 font-medium"
+          : "border-transparent text-slate-500 hover:text-slate-800"
+      );
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      show(document.querySelector('[data-detail-panel="' + name + '"]'), active);
+    });
+  }
+
   function renderDetail(ticket) {
     show(el("detail-placeholder"), !ticket);
     show(el("detail-body"), Boolean(ticket));
@@ -414,6 +429,7 @@ var Workspace = (function () {
     applyActionState(ticket);
     renderAssigneeInfo(ticket);
     renderAssignees(ticket);
+    renderDetailTabs();
   }
 
   function applyActionState(ticket) {
@@ -533,6 +549,11 @@ var Workspace = (function () {
   }
 
   function openTicket(ticketId) {
+    if (state.selected !== ticketId) {
+      // Другая заявка открывается на первом разделе, а не там, где остался
+      // предыдущий тикет.
+      state.detailTab = "ticket";
+    }
     state.selected = ticketId;
     return fetchDetail(ticketId).catch(function (error) {
       notice(error.message, "error");
@@ -766,6 +787,13 @@ var Workspace = (function () {
         state.status = button.getAttribute("data-tab") || "";
         state.page = 1;
         loadPool().catch(function (error) { notice(error.message, "error"); });
+      });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll("[data-detail-tab]"), function (button) {
+      button.addEventListener("click", function () {
+        state.detailTab = button.getAttribute("data-detail-tab") || "ticket";
+        renderDetailTabs();
       });
     });
 

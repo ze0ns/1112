@@ -73,82 +73,95 @@
         Выберите заявку слева: здесь переписка, вложения и действия.
       </p>
 
-      <div id="detail-body" class="hidden space-y-4">
-        <div>
-          <h2 id="detail-subject" class="text-lg font-semibold"></h2>
-          <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
+      <div id="detail-body" class="hidden">
+        <div class="flex flex-wrap gap-1 mb-4 border-b border-slate-200" role="tablist" aria-label="Разделы заявки">
+          <button id="detail-tab-ticket" type="button" class="detail-tab" data-detail-tab="ticket" role="tab"
+                  aria-controls="detail-panel-ticket" aria-selected="true">Заявка</button>
+          <button id="detail-tab-assignee" type="button" class="detail-tab" data-detail-tab="assignee" role="tab"
+                  aria-controls="detail-panel-assignee" aria-selected="false">Исполнитель</button>
+          <button id="detail-tab-history" type="button" class="detail-tab" data-detail-tab="history" role="tab"
+                  aria-controls="detail-panel-history" aria-selected="false">История</button>
         </div>
 
-        <div id="applicant-card" class="rounded border border-slate-200 bg-slate-50 p-3">
-          <h3 class="text-sm font-semibold text-slate-700">Заявитель</h3>
-          <dl id="applicant-details" class="text-sm mt-1 grid gap-1"></dl>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Описание</h3>
-          <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1"></p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button id="take" type="button"
-                  class="px-3 py-1.5 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
-            Взять в работу
-          </button>
-          <button id="close" type="button"
-                  class="px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">
-            Закрыть
-          </button>
-          <span id="actions-hint" class="text-xs text-slate-500 self-center"></span>
-        </div>
-
-        <div id="assignee-card" class="rounded border border-slate-200 bg-slate-50 p-3">
-          <h3 class="text-sm font-semibold text-slate-700">Исполнитель</h3>
-          <dl id="assignee-current" class="text-sm mt-1 grid gap-1"></dl>
-          <div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-200">
-            <label for="assignee-select" class="text-xs text-slate-500">Передать другому</label>
-            <select id="assignee-select"
-                    class="rounded border border-slate-300 px-2 py-1.5 text-sm bg-white disabled:opacity-60"></select>
-            <button id="assign" type="button"
-                    class="px-3 py-1.5 rounded bg-slate-700 text-white hover:bg-slate-800 disabled:opacity-50">
-              Передать
-            </button>
+        <div id="detail-panel-ticket" data-detail-panel="ticket" role="tabpanel" aria-labelledby="detail-tab-ticket" class="space-y-4">
+          <div>
+            <h2 id="detail-subject" class="text-lg font-semibold"></h2>
+            <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
           </div>
-          <p id="assign-hint" class="text-xs text-slate-500 mt-1"></p>
-        </div>
 
-        <div id="history-card" class="rounded border border-slate-200 bg-slate-50 p-3">
-          <h3 class="text-sm font-semibold text-slate-700">История</h3>
-          <ul id="detail-logs" class="text-xs text-slate-600 mt-1 space-y-1"></ul>
-          <p id="history-empty" class="text-sm text-slate-500 mt-1">Событий пока нет.</p>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
-          <ul id="detail-messages" class="mt-1 space-y-2"></ul>
-          <p id="messages-empty" class="text-sm text-slate-500 mt-1">Сообщений пока нет.</p>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Вложения</h3>
-          <ul id="detail-attachments" class="mt-1 space-y-1 text-sm"></ul>
-          <p id="attachments-empty" class="text-sm text-slate-500 mt-1">Файлов нет.</p>
-        </div>
-
-        <form id="reply-form" class="space-y-2">
-          <label class="block text-sm">
-            <span class="text-slate-600">Ответ заявителю</span>
-            <textarea id="reply-body" rows="3" maxlength="10000"
-                      class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
-                      placeholder="Что сделано или что нужно от заявителя"></textarea>
-          </label>
-          <div class="flex items-center gap-3">
-            <button id="reply-submit" type="submit"
-                    class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
-              Отправить ответ
-            </button>
-            <span id="reply-hint" class="text-xs text-slate-500"></span>
+          <div id="applicant-card" class="rounded border border-slate-200 bg-slate-50 p-3">
+            <h3 class="text-sm font-semibold text-slate-700">Заявитель</h3>
+            <dl id="applicant-details" class="text-sm mt-1 grid gap-1"></dl>
           </div>
-        </form>
+
+          <div>
+            <h3 class="text-sm font-semibold text-slate-700">Описание</h3>
+            <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1"></p>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="take" type="button"
+                    class="px-3 py-1.5 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+              Взять в работу
+            </button>
+            <button id="close" type="button"
+                    class="px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">
+              Закрыть
+            </button>
+            <span id="actions-hint" class="text-xs text-slate-500 self-center"></span>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
+            <ul id="detail-messages" class="mt-1 space-y-2"></ul>
+            <p id="messages-empty" class="text-sm text-slate-500 mt-1">Сообщений пока нет.</p>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold text-slate-700">Вложения</h3>
+            <ul id="detail-attachments" class="mt-1 space-y-1 text-sm"></ul>
+            <p id="attachments-empty" class="text-sm text-slate-500 mt-1">Файлов нет.</p>
+          </div>
+
+          <form id="reply-form" class="space-y-2">
+            <label class="block text-sm">
+              <span class="text-slate-600">Ответ заявителю</span>
+              <textarea id="reply-body" rows="3" maxlength="10000"
+                        class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+                        placeholder="Что сделано или что нужно от заявителя"></textarea>
+            </label>
+            <div class="flex items-center gap-3">
+              <button id="reply-submit" type="submit"
+                      class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+                Отправить ответ
+              </button>
+              <span id="reply-hint" class="text-xs text-slate-500"></span>
+            </div>
+          </form>
+        </div>
+
+        <div id="detail-panel-assignee" data-detail-panel="assignee" role="tabpanel" aria-labelledby="detail-tab-assignee" class="hidden">
+          <div id="assignee-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <dl id="assignee-current" class="text-sm grid gap-1"></dl>
+            <div class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-200">
+              <label for="assignee-select" class="text-xs text-slate-500">Передать другому</label>
+              <select id="assignee-select"
+                      class="rounded border border-slate-300 px-2 py-1.5 text-sm bg-white disabled:opacity-60"></select>
+              <button id="assign" type="button"
+                      class="px-3 py-1.5 rounded bg-slate-700 text-white hover:bg-slate-800 disabled:opacity-50">
+                Передать
+              </button>
+            </div>
+            <p id="assign-hint" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+        </div>
+
+        <div id="detail-panel-history" data-detail-panel="history" role="tabpanel" aria-labelledby="detail-tab-history" class="hidden">
+          <div id="history-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <ul id="detail-logs" class="text-xs text-slate-600 space-y-1"></ul>
+            <p id="history-empty" class="text-sm text-slate-500 mt-1">Событий пока нет.</p>
+          </div>
+        </div>
       </div>
     </section>
   </div>
