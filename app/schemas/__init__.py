@@ -23,6 +23,7 @@ from app.schemas.employee import EmployeeRead, EmployeeShort
 from app.schemas.message import MessageCreate, MessageRead
 from app.schemas.ticket import (
     LogRead,
+    TicketAssign,
     TicketCreate,
     TicketDetail,
     TicketRead,
@@ -51,6 +52,7 @@ __all__ = [
     "TicketCreate",
     "TicketDetail",
     "TicketRead",
+    "TicketAssign",
     "TokenResponse",
     "UserCreate",
     "UserRead",

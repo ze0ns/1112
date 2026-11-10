@@ -174,6 +174,8 @@ docker compose run --rm app python -m app.cli seed-admin
 | `GET /api/tickets/{id}/attachments/{aid}` | владелец или staff | скачать вложение |
 | `GET /api/workspace/tickets` | engineer/admin | общий пул, фильтры `status`, `mine`, `unassigned` |
 | `GET /api/workspace/tickets/{id}` | engineer/admin | карточка заявки |
+| `GET /api/workspace/assignees` | engineer/admin | активные исполнители для передачи |
+| `POST /api/workspace/tickets/{id}/assign` | assignee/admin | передать заявку другому исполнителю |
 | `POST /api/workspace/tickets/{id}/take` | engineer/admin | взять в работу (`new -> in_progress`) |
 | `POST /api/workspace/tickets/{id}/close` | assignee/admin | закрыть (`in_progress -> closed`) |
 | `POST /api/workspace/tickets/{id}/messages` | assignee/admin | ответ исполнителя |

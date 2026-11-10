@@ -18,13 +18,15 @@ from app.api.deps import (
     TicketWorkflowDep,
 )
 from app.core.pagination import PageParams
-from app.infrastructure.db.models import Ticket, TicketStatus
+from app.infrastructure.db.models import Ticket, TicketStatus, User
 from app.schemas import (
     MessageCreate,
     MessageRead,
     Page,
+    TicketAssign,
     TicketDetail,
     TicketRead,
+    UserShort,
 )
 from app.services import notifications
 
@@ -63,6 +65,33 @@ async def get_ticket(
     queries: TicketQueriesDep,
 ) -> Ticket:
     return await queries.get_workspace(ticket_id)
+
+
+@router.get(
+    "/assignees",
+    response_model=list[UserShort],
+    summary="Кому можно передать заявку",
+)
+async def list_assignees(
+    principal: StaffDep,
+    workflow: TicketWorkflowDep,
+) -> list[User]:
+    """Активные инженеры и администраторы — кандидаты в исполнители."""
+    return await workflow.list_assignees()
+
+
+@router.post(
+    "/tickets/{ticket_id}/assign",
+    response_model=TicketDetail,
+    summary="Передать другому исполнителю",
+)
+async def assign_ticket(
+    ticket_id: UUID,
+    data: TicketAssign,
+    principal: StaffDep,
+    workflow: TicketWorkflowDep,
+) -> Ticket:
+    return await workflow.assign(principal, ticket_id, data.assignee_id)
 
 
 @router.post("/tickets/{ticket_id}/take", response_model=TicketDetail, summary="Взять в работу")

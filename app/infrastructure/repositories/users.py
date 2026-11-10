@@ -28,6 +28,15 @@ class UserRepository:
     async def get_by_login(self, login: str) -> User | None:
         return await self._session.scalar(select(User).where(User.login == normalize_login(login)))
 
+    async def list_active_staff(self) -> list[User]:
+        """Активные локальные учётные записи — кандидаты в исполнители."""
+        rows = await self._session.scalars(
+            select(User)
+            .where(User.is_active.is_(True))
+            .order_by(User.full_name, User.login)
+        )
+        return list(rows.all())
+
     async def list(
         self,
         q: str | None = None,

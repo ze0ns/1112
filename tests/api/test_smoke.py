@@ -37,6 +37,8 @@ EXPECTED_API_PATHS = {
     "/api/tickets/{ticket_id}/attachments/{attachment_id}",
     "/api/workspace/tickets",
     "/api/workspace/tickets/{ticket_id}",
+    "/api/workspace/assignees",
+    "/api/workspace/tickets/{ticket_id}/assign",
     "/api/workspace/tickets/{ticket_id}/take",
     "/api/workspace/tickets/{ticket_id}/close",
     "/api/workspace/tickets/{ticket_id}/messages",

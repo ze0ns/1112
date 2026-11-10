@@ -277,6 +277,20 @@ class TestWorkspacePages:
         assert "ticket.assignee_id === state.me.id" in workspace
         assert "isAdmin() ||" in workspace
 
+    def test_assignee_transfer_controls_are_wired(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert "function canAssign(ticket)" in workspace
+        assert 'Api.get("/workspace/assignees")' in workspace
+        assert (
+            '"/workspace/tickets/" + encodeURIComponent(state.selected) + "/assign"'
+            in workspace
+        )
+        assert "assignee_id: assigneeId" in workspace
+        assert 'id="assignee-select"' in html
+        assert 'id="assign"' in html
+
     def test_mutually_exclusive_pool_flags(self) -> None:
         """«Мои» + «свободные» на сервере дают пустой выбор — фронд это исключает."""
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")

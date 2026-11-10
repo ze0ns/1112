@@ -371,6 +371,7 @@ class TestOutputSerialization:
             "status",
             "category",
             "employee",
+            "assignee_id",
             "assignee",
             "created_at",
             "updated_at",

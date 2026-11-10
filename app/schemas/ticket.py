@@ -46,6 +46,14 @@ class TicketCreate(BaseModel):
         return _reject_blank(value, "Описание не может быть пустым")
 
 
+class TicketAssign(BaseModel):
+    """Передача заявки другому исполнителю."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    assignee_id: UUID
+
+
 class TicketRead(BaseModel):
     """Пункт списка: связей достаточно, истории нет."""
 
@@ -56,6 +64,9 @@ class TicketRead(BaseModel):
     status: TicketStatus
     category: CategoryRead
     employee: EmployeeShort
+    #: Нужен фронтенду для проверки прав: ``assignee`` — объект, но сравнение
+    #: с текущим пользователем идёт по стабильному id, а не по вложенному полю.
+    assignee_id: UUID | None = None
     assignee: UserShort | None = None
     created_at: datetime
     updated_at: datetime

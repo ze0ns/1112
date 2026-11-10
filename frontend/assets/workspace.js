@@ -26,7 +26,8 @@ var Workspace = (function () {
     selected: null,
     tick: 0,
     timer: null,
-    busy: false
+    busy: false,
+    assignees: null
   };
 
   function el(id) {
@@ -141,6 +142,32 @@ var Workspace = (function () {
       return true;
     }
     return ticket.assignee_id === state.me.id && ticket.status === "in_progress";
+  }
+
+  function canAssign(ticket) {
+    if (!ticket || ticket.status === "closed") {
+      return false;
+    }
+    if (isAdmin()) {
+      return true;
+    }
+    return Boolean(ticket.assignee_id) && ticket.assignee_id === state.me.id;
+  }
+
+  function assignHint(ticket) {
+    if (!ticket) {
+      return "";
+    }
+    if (ticket.status === "closed") {
+      return "Закрытую заявку передать нельзя.";
+    }
+    if (isAdmin() || ticket.assignee_id === state.me.id) {
+      return "";
+    }
+    if (!ticket.assignee_id) {
+      return "Сначала возьмите заявку в работу.";
+    }
+    return "Передать заявку может только её исполнитель.";
   }
 
   function takeHint(ticket) {
@@ -367,6 +394,7 @@ var Workspace = (function () {
     });
 
     applyActionState(ticket);
+    renderAssignees(ticket);
   }
 
   function applyActionState(ticket) {
@@ -384,6 +412,82 @@ var Workspace = (function () {
     });
     el("actions-hint").textContent = hints.join(" ");
     el("reply-hint").textContent = answerHint(ticket);
+  }
+
+  function loadAssignees() {
+    if (state.assignees) {
+      return Promise.resolve(state.assignees);
+    }
+    return Api.get("/workspace/assignees").then(function (items) {
+      state.assignees = items;
+      return items;
+    });
+  }
+
+  function renderAssignees(ticket) {
+    var select = el("assignee-select");
+    var button = el("assign");
+    if (!select || !button) {
+      return;
+    }
+
+    clear(select);
+    var allowed = canAssign(ticket);
+    select.dataset.assigneeId = ticket.assignee_id || "";
+    select.disabled = !allowed || state.busy;
+    button.disabled = true;
+    el("assign-hint").textContent = assignHint(ticket);
+    if (!allowed) {
+      return;
+    }
+
+    loadAssignees().then(function (items) {
+      // Пока шёл запрос, инженер мог открыть другую заявку.
+      if (state.selected !== ticket.id) {
+        return;
+      }
+      clear(select);
+      items.forEach(function (user) {
+        var option = document.createElement("option");
+        option.value = user.id;
+        option.textContent = user.full_name + " (" + user.login + ")";
+        if (ticket.assignee_id === user.id) {
+          option.selected = true;
+        }
+        select.appendChild(option);
+      });
+      select.disabled = state.busy;
+      button.disabled = state.busy || !select.value || select.value === select.dataset.assigneeId;
+    }).catch(function (error) {
+      notice(error.message, "error");
+    });
+  }
+
+  function assignTicket() {
+    if (!state.selected) {
+      return Promise.resolve(null);
+    }
+    var select = el("assignee-select");
+    var assigneeId = select.value;
+    if (!assigneeId) {
+      return Promise.resolve(null);
+    }
+
+    var button = el("assign");
+    button.disabled = true;
+    return Api.postJson(
+      "/workspace/tickets/" + encodeURIComponent(state.selected) + "/assign",
+      { assignee_id: assigneeId }
+    ).then(function (ticket) {
+      state.selected = ticket.id;
+      renderDetail(ticket);
+      syncPolling(ticket);
+      notice("Заявка передана исполнителю", null);
+      return loadPool();
+    }).catch(function (error) {
+      notice(error.message, "error");
+      return refreshSelected();
+    });
   }
 
   function fetchDetail(ticketId) {
@@ -452,7 +556,7 @@ var Workspace = (function () {
   /* -- действия --------------------------------------------------------- */
   function runAction(promise, successText) {
     state.busy = true;
-    ["take", "close", "reply-submit"].forEach(function (id) {
+    ["take", "close", "reply-submit", "assign"].forEach(function (id) {
       var node = el(id);
       if (node) {
         node.disabled = true;
@@ -690,6 +794,11 @@ var Workspace = (function () {
     });
     el("take").addEventListener("click", takeTicket);
     el("close").addEventListener("click", closeTicket);
+    el("assign").addEventListener("click", assignTicket);
+    el("assignee-select").addEventListener("change", function () {
+      var select = el("assignee-select");
+      el("assign").disabled = state.busy || !select.value || select.value === select.dataset.assigneeId;
+    });
     el("reply-form").addEventListener("submit", sendReply);
 
     document.addEventListener("visibilitychange", function () {
