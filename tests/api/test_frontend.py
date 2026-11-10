@@ -304,22 +304,43 @@ class TestWorkspacePages:
         assert '["Исполнитель",' not in workspace
         assert "function renderAssigneeInfo(ticket)" in workspace
 
-    def test_assignee_and_history_are_separate_tabs(self) -> None:
+    def test_ticket_sections_are_separate_tabs(self) -> None:
         """Разделы карточки — вкладки, независимые от фильтра пула."""
         html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
 
-        for name in ("ticket", "assignee", "history"):
+        for name in ("ticket", "applicant", "assignee", "history"):
             assert f'data-detail-tab="{name}"' in html
             assert f'data-detail-panel="{name}"' in html
+        assert 'id="detail-panel-applicant"' in html
         assert 'id="detail-panel-assignee"' in html
         assert 'id="detail-panel-history"' in html
+        assert (
+            html.index('id="detail-panel-applicant"')
+            < html.index('id="applicant-card"')
+            < html.index('id="detail-panel-assignee"')
+        )
         assert "function renderDetailTabs()" in workspace
         assert 'state.detailTab = "ticket"' in workspace
         # Статусные фильтры остаются на data-tab: атрибуты вкладок разные,
         # иначе renderTabs() перекрасил бы разделы карточки.
         assert 'data-tab="assignee"' not in html
         assert 'data-tab="history"' not in html
+
+    def test_description_is_visually_highlighted(self) -> None:
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert 'id="description-card"' in html
+        assert "border-l-4 border-l-blue-600 bg-blue-50" in html
+
+    def test_messages_are_rendered_as_chat_bubbles(self) -> None:
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert "function renderMessages(ticket)" in workspace
+        assert 'fromStaff ? "justify-end" : "justify-start"' in workspace
+        assert "rounded-2xl" in workspace
+        assert 'id="messages-count"' in html
 
     def test_ticket_actions_are_next_to_the_reply_button(self) -> None:
         """«Взять в работу» и «Закрыть» стоят в одном ряду с ответом."""
@@ -361,7 +382,7 @@ class TestWorkspacePages:
         """show() снимает hidden при true: перевёрнутый флаг скрывал бы переписку."""
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
 
-        assert 'show(el("messages-empty"), (ticket.messages || []).length === 0)' in workspace
+        assert 'show(el("messages-empty"), items.length === 0)' in workspace
         assert 'show(el("attachments-empty"), list.length === 0)' in workspace
 
     def test_returning_to_the_tab_refreshes_the_open_card(self) -> None:

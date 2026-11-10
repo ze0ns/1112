@@ -77,6 +77,8 @@
         <div class="flex flex-wrap gap-1 mb-4 border-b border-slate-200" role="tablist" aria-label="Разделы заявки">
           <button id="detail-tab-ticket" type="button" class="detail-tab" data-detail-tab="ticket" role="tab"
                   aria-controls="detail-panel-ticket" aria-selected="true">Заявка</button>
+          <button id="detail-tab-applicant" type="button" class="detail-tab" data-detail-tab="applicant" role="tab"
+                  aria-controls="detail-panel-applicant" aria-selected="false">Заявитель</button>
           <button id="detail-tab-assignee" type="button" class="detail-tab" data-detail-tab="assignee" role="tab"
                   aria-controls="detail-panel-assignee" aria-selected="false">Исполнитель</button>
           <button id="detail-tab-history" type="button" class="detail-tab" data-detail-tab="history" role="tab"
@@ -89,20 +91,21 @@
             <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
           </div>
 
-          <div id="applicant-card" class="rounded border border-slate-200 bg-slate-50 p-3">
-            <h3 class="text-sm font-semibold text-slate-700">Заявитель</h3>
-            <dl id="applicant-details" class="text-sm mt-1 grid gap-1"></dl>
+          <div id="description-card" class="rounded-lg border border-blue-200 border-l-4 border-l-blue-600 bg-blue-50 p-4">
+            <h3 class="text-sm font-semibold text-blue-900">Описание</h3>
+            <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1 text-slate-800"></p>
           </div>
 
           <div>
-            <h3 class="text-sm font-semibold text-slate-700">Описание</h3>
-            <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1"></p>
-          </div>
-
-          <div>
-            <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
-            <ul id="detail-messages" class="mt-1 space-y-2"></ul>
-            <p id="messages-empty" class="text-sm text-slate-500 mt-1">Сообщений пока нет.</p>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
+              <span id="messages-count"
+                    class="hidden text-xs px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 mt-1">
+              <ul id="detail-messages" class="space-y-3"></ul>
+              <p id="messages-empty" class="text-sm text-slate-500">Сообщений пока нет.</p>
+            </div>
           </div>
 
           <div>
@@ -135,6 +138,12 @@
             </div>
             <p id="actions-hint" class="text-xs text-slate-500"></p>
           </form>
+        </div>
+
+        <div id="detail-panel-applicant" data-detail-panel="applicant" role="tabpanel" aria-labelledby="detail-tab-applicant" class="hidden">
+          <div id="applicant-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <dl id="applicant-details" class="text-sm grid gap-1"></dl>
+          </div>
         </div>
 
         <div id="detail-panel-assignee" data-detail-panel="assignee" role="tabpanel" aria-labelledby="detail-tab-assignee" class="hidden">

@@ -119,6 +119,16 @@ var Workspace = (function () {
     return Math.round(hours / 24) + " дн";
   }
 
+  function initials(name) {
+    var parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) {
+      return "?";
+    }
+    var first = parts[0].charAt(0);
+    var second = parts.length > 1 ? parts[1].charAt(0) : "";
+    return (first + second).toUpperCase();
+  }
+
   function isAdmin() {
     return Boolean(state.me && state.me.role === "admin");
   }
@@ -361,6 +371,51 @@ var Workspace = (function () {
     });
   }
 
+  function renderMessages(ticket) {
+    var list = el("detail-messages");
+    clear(list);
+    var items = ticket.messages || [];
+
+    items.forEach(function (message) {
+      var fromStaff = message.author_kind === "user";
+      var row = tag("li", "flex items-end gap-2 " + (
+        fromStaff ? "justify-end" : "justify-start"
+      ));
+
+      var avatar = tag("span", "shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold " + (
+        fromStaff ? "bg-blue-100 text-blue-800" : "bg-slate-200 text-slate-700"
+      ), initials(message.author_name));
+
+      var bubble = tag("div", "max-w-[85%] min-w-0");
+      var head = tag("div", "text-xs text-slate-500 mb-1 flex flex-wrap gap-2 " + (
+        fromStaff ? "justify-end" : "justify-start"
+      ));
+      head.appendChild(tag("span", "font-medium text-slate-700", message.author_name || "—"));
+      head.appendChild(tag("span", null, formatDate(message.created_at)));
+      bubble.appendChild(head);
+      bubble.appendChild(tag("p", "rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words " + (
+        fromStaff ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-800"
+      ), message.body));
+
+      // Заявитель слева, ИТ-отдел справа — как в обычном чате.
+      if (fromStaff) {
+        row.appendChild(bubble);
+        row.appendChild(avatar);
+      } else {
+        row.appendChild(avatar);
+        row.appendChild(bubble);
+      }
+      list.appendChild(row);
+    });
+
+    var count = el("messages-count");
+    if (count) {
+      count.textContent = String(items.length);
+      show(count, items.length > 0);
+    }
+    show(el("messages-empty"), items.length === 0);
+  }
+
   function renderDetailTabs() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-detail-tab]"), function (button) {
       var name = button.getAttribute("data-detail-tab") || "ticket";
@@ -393,21 +448,7 @@ var Workspace = (function () {
     });
     show(el("history-empty"), (ticket.logs || []).length === 0);
 
-    var messages = el("detail-messages");
-    clear(messages);
-    (ticket.messages || []).forEach(function (message) {
-      var fromStaff = message.author_kind === "user";
-      var row = tag("li", "rounded border p-2 " + (fromStaff ? "border-blue-200 bg-blue-50" : "border-slate-200 bg-slate-50"));
-      var head = tag("div", "text-xs text-slate-500 flex flex-wrap gap-2");
-      head.appendChild(tag("span", "font-medium text-slate-700", message.author_name || "—"));
-      head.appendChild(tag("span", null, formatDate(message.created_at)));
-      head.appendChild(tag("span", fromStaff ? "text-blue-700" : "text-slate-500",
-        fromStaff ? "ИТ-отдел" : "заявитель"));
-      row.appendChild(head);
-      row.appendChild(tag("p", "text-sm mt-1 whitespace-pre-wrap", message.body));
-      messages.appendChild(row);
-    });
-    show(el("messages-empty"), (ticket.messages || []).length === 0);
+    renderMessages(ticket);
 
     var files = el("detail-attachments");
     clear(files);
