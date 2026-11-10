@@ -317,7 +317,6 @@ var Workspace = (function () {
       ["Категория", ticket.category ? ticket.category.name : "—"],
       ["Создана", formatDate(ticket.created_at)],
       ["Обновлена", formatDate(ticket.updated_at)],
-      ["Исполнитель", ticket.assignee ? ticket.assignee.full_name : "не назначен"],
       ["Закрыта", ticket.closed_at ? formatDate(ticket.closed_at) : "—"]
     ].forEach(function (pair) {
       var line = tag("div", "flex gap-2");
@@ -343,6 +342,24 @@ var Workspace = (function () {
     });
   }
 
+  function renderAssigneeInfo(ticket) {
+    var box = el("assignee-current");
+    if (!box) {
+      return;
+    }
+    clear(box);
+    var person = ticket.assignee || null;
+    [
+      ["ФИО", person ? person.full_name : "не назначен"],
+      ["Логин", person ? person.login : "—"]
+    ].forEach(function (pair) {
+      var line = tag("div", "flex gap-2");
+      line.appendChild(tag("span", "text-slate-500 w-28 shrink-0", pair[0]));
+      line.appendChild(tag("span", "text-slate-800", pair[1]));
+      box.appendChild(line);
+    });
+  }
+
   function renderDetail(ticket) {
     show(el("detail-placeholder"), !ticket);
     show(el("detail-body"), Boolean(ticket));
@@ -359,6 +376,7 @@ var Workspace = (function () {
     (ticket.logs || []).forEach(function (entry) {
       logs.appendChild(tag("li", null, formatDate(entry.created_at) + " — " + entry.text));
     });
+    show(el("history-empty"), (ticket.logs || []).length === 0);
 
     var messages = el("detail-messages");
     clear(messages);
@@ -394,6 +412,7 @@ var Workspace = (function () {
     });
 
     applyActionState(ticket);
+    renderAssigneeInfo(ticket);
     renderAssignees(ticket);
   }
 

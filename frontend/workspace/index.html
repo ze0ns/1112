@@ -101,22 +101,25 @@
           <span id="actions-hint" class="text-xs text-slate-500 self-center"></span>
         </div>
 
-        <div class="rounded border border-slate-200 bg-slate-50 p-3">
+        <div id="assignee-card" class="rounded border border-slate-200 bg-slate-50 p-3">
           <h3 class="text-sm font-semibold text-slate-700">Исполнитель</h3>
-          <div class="flex flex-wrap items-center gap-2 mt-1">
+          <dl id="assignee-current" class="text-sm mt-1 grid gap-1"></dl>
+          <div class="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-200">
+            <label for="assignee-select" class="text-xs text-slate-500">Передать другому</label>
             <select id="assignee-select"
                     class="rounded border border-slate-300 px-2 py-1.5 text-sm bg-white disabled:opacity-60"></select>
             <button id="assign" type="button"
                     class="px-3 py-1.5 rounded bg-slate-700 text-white hover:bg-slate-800 disabled:opacity-50">
               Передать
             </button>
-            <span id="assign-hint" class="text-xs text-slate-500"></span>
           </div>
+          <p id="assign-hint" class="text-xs text-slate-500 mt-1"></p>
         </div>
 
-        <div>
+        <div id="history-card" class="rounded border border-slate-200 bg-slate-50 p-3">
           <h3 class="text-sm font-semibold text-slate-700">История</h3>
-          <ul id="detail-logs" class="text-xs text-slate-500 mt-1 space-y-1"></ul>
+          <ul id="detail-logs" class="text-xs text-slate-600 mt-1 space-y-1"></ul>
+          <p id="history-empty" class="text-sm text-slate-500 mt-1">Событий пока нет.</p>
         </div>
 
         <div>

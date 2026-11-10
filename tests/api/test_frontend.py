@@ -291,6 +291,19 @@ class TestWorkspacePages:
         assert 'id="assignee-select"' in html
         assert 'id="assign"' in html
 
+    def test_assignee_and_history_are_separate_blocks(self) -> None:
+        """Исполнитель и история — самостоятельные карточки, а не строки меты."""
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'id="assignee-card"' in html
+        assert 'id="assignee-current"' in html
+        assert 'id="history-card"' in html
+        assert 'id="detail-logs"' in html
+        # В общей шапке карточки исполнителя быть не должно — он в своём блоке.
+        assert '["Исполнитель",' not in workspace
+        assert "function renderAssigneeInfo(ticket)" in workspace
+
     def test_mutually_exclusive_pool_flags(self) -> None:
         """«Мои» + «свободные» на сервере дают пустой выбор — фронд это исключает."""
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
