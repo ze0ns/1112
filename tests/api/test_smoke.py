@@ -42,6 +42,8 @@ EXPECTED_API_PATHS = {
     "/api/workspace/tickets/{ticket_id}/take",
     "/api/workspace/tickets/{ticket_id}/close",
     "/api/workspace/tickets/{ticket_id}/messages",
+    "/api/workspace/phonebook",
+    "/api/workspace/phonebook/departments",
     "/api/admin/config/ldap",
     "/api/admin/config/smtp",
     "/api/admin/config/smtp/test",
@@ -145,12 +147,19 @@ class TestRouteTable:
         assert response.json() == {"detail": "Not Found"}
 
     def test_page_map_matches_the_plan(self) -> None:
-        assert set(PAGES) == {"/", "/workspace/login", "/workspace", "/workspace/config"}
+        assert set(PAGES) == {
+            "/",
+            "/workspace/login",
+            "/workspace",
+            "/workspace/config",
+            "/workspace/phonebook",
+        }
         assert set(PAGES.values()) == {
             "index.html",
             "workspace/login.html",
             "workspace/index.html",
             "workspace/admin.html",
+            "workspace/phonebook.html",
         }
 
 

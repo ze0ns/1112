@@ -100,6 +100,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 | `http://127.0.0.1:8000/` | страница заявителя |
 | `http://127.0.0.1:8000/workspace/login` | локальный вход ИТ-отдела |
 | `http://127.0.0.1:8000/workspace` | пул заявок |
+| `http://127.0.0.1:8000/workspace/phonebook` | телефонный справочник |
 | `http://127.0.0.1:8000/workspace/config` | админ-панель |
 | `http://127.0.0.1:8000/docs` | OpenAPI (только не в production) |
 | `http://127.0.0.1:8000/healthz` | health-check процесса |
@@ -179,6 +180,8 @@ docker compose run --rm app python -m app.cli seed-admin
 | `POST /api/workspace/tickets/{id}/take` | engineer/admin | взять в работу (`new -> in_progress`) |
 | `POST /api/workspace/tickets/{id}/close` | assignee/admin | закрыть (`in_progress -> closed`) |
 | `POST /api/workspace/tickets/{id}/messages` | assignee/admin | ответ исполнителя |
+| `GET /api/workspace/phonebook` | engineer/admin | телефонный справочник: поиск, отдел, пагинация |
+| `GET /api/workspace/phonebook/departments` | engineer/admin | отделы для фильтра справочника |
 | `GET/PUT /api/admin/config/ldap` | admin | настройки Active Directory |
 | `GET/PUT /api/admin/config/smtp` | admin | настройки SMTP |
 | `POST /api/admin/config/smtp/test` | admin | тестовое письмо |
@@ -377,8 +380,8 @@ app/
 alembic/                 # миграции
 frontend/
 ├── index.html           # заявитель
-├── assets/              # api.js, auth.js, user.js, workspace.js, admin.js
-└── workspace/           # login.html, index.html, admin.html
+├── assets/              # api.js, auth.js, user.js, workspace.js, admin.js, phonebook.js
+└── workspace/           # login.html, index.html, admin.html, phonebook.html
 deploy/
 ├── initdb/              # создание тестовой БД
 └── nginx.conf.example   # SSO/SPNEGO, очистка заголовков, статика

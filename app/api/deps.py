@@ -40,6 +40,7 @@ from app.infrastructure.storage.local import LocalFileStorage
 from app.services.auth import AuthService, principal_for_employee, principal_for_user
 from app.services.categories import CategoryService
 from app.services.employee_sync import EmployeeSyncService
+from app.services.phonebook import PhonebookService
 from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
 from app.services.tickets.messaging import TicketMessageService
@@ -148,6 +149,10 @@ def get_settings_service(session: SessionDep) -> SettingsService:
     return SettingsService(session, ConfigRepository(session))
 
 
+def get_phonebook(session: SessionDep) -> PhonebookService:
+    return PhonebookService(EmployeeRepository(session))
+
+
 def get_employee_sync(session: SessionDep) -> EmployeeSyncService:
     return EmployeeSyncService(session, EmployeeRepository(session), ConfigRepository(session))
 
@@ -195,6 +200,7 @@ CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 EmployeeSyncDep = Annotated[EmployeeSyncService, Depends(get_employee_sync)]
+PhonebookDep = Annotated[PhonebookService, Depends(get_phonebook)]
 TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
 TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]
 TicketMessagingDep = Annotated[TicketMessageService, Depends(get_ticket_messaging)]

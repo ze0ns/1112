@@ -48,3 +48,16 @@ class EmployeeRead(EmployeeShort):
     phone: str | None = None
     is_active: bool
     last_synced_at: datetime | None = None
+
+
+class PhonebookEntry(EmployeeShort):
+    """Строка телефонного справочника: только контакты, без служебных полей.
+
+    ``is_active`` и ``last_synced_at`` намеренно не отдаются: справочник
+    показывает только активных сотрудников, а дата синхронизации — деталь
+    админ-панели.
+    """
+
+    email: str | None = None
+    department: str | None = None
+    phone: str | None = None

@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Query
 
 from app.api.deps import (
+    PhonebookDep,
     StaffDep,
     TicketMessagingDep,
     TicketQueriesDep,
@@ -23,6 +24,7 @@ from app.schemas import (
     MessageCreate,
     MessageRead,
     Page,
+    PhonebookEntry,
     TicketAssign,
     TicketDetail,
     TicketRead,
@@ -138,3 +140,42 @@ async def answer(
     message = await messaging.add_user_message(principal, ticket_id, data)
     notifications.schedule_message(background_tasks, ticket_id, message.id)
     return MessageRead.model_validate(message)
+
+
+@router.get(
+    "/phonebook/departments",
+    response_model=list[str],
+    summary="Отделы для фильтра телефонного справочника",
+)
+async def phonebook_departments(
+    principal: StaffDep,
+    phonebook: PhonebookDep,
+) -> list[str]:
+    return await phonebook.departments()
+
+
+@router.get(
+    "/phonebook",
+    response_model=Page[PhonebookEntry],
+    summary="Телефонный справочник",
+)
+async def phonebook(
+    principal: StaffDep,
+    phonebook: PhonebookDep,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    department: Annotated[str | None, Query(max_length=255)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+    size: Annotated[int, Query(ge=1, le=100)] = 24,
+) -> Page[PhonebookEntry]:
+    """Активные сотрудники с контактами.
+
+    Поиск и отдел фильтруются на сервере: справочник может быть на тысячи
+    записей, и отдавать его целиком в браузер незачем.
+    """
+    params = PageParams(page=page, size=size)
+    items, total = await phonebook.search(q, department, params.page, params.size)
+    return Page[PhonebookEntry].build(
+        [PhonebookEntry.model_validate(employee) for employee in items],
+        total,
+        params,
+    )

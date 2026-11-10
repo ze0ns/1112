@@ -149,6 +149,7 @@ class TestClientMirrorsServerRules:
             "login": (WORKSPACE / "login.html").read_text(encoding="utf-8"),
             "pool": (WORKSPACE / "index.html").read_text(encoding="utf-8"),
             "admin": (WORKSPACE / "admin.html").read_text(encoding="utf-8"),
+            "phonebook": (WORKSPACE / "phonebook.html").read_text(encoding="utf-8"),
         }
         for name, html in staff_pages.items():
             assert 'data-token-key="helpdesk_staff_token"' in html, name
@@ -255,6 +256,29 @@ class TestWorkspacePages:
         assert "/assets/admin.js" in page.text
         assert script.status_code == 200
         assert "javascript" in script.headers["content-type"]
+
+    async def test_phonebook_page_is_served(self, live_client: AsyncClient) -> None:
+        page = await live_client.get("/workspace/phonebook")
+        script = await live_client.get("/assets/phonebook.js")
+
+        assert page.status_code == 200
+        assert 'data-workspace-page="phonebook"' in page.text
+        assert "/assets/phonebook.js" in page.text
+        for element_id in ("search", "department", "results", "summary", "prev", "next", "empty"):
+            assert f'id="{element_id}"' in page.text, element_id
+        assert script.status_code == 200
+        assert "javascript" in script.headers["content-type"]
+
+    def test_phonebook_uses_the_staff_api_and_safe_dom(self) -> None:
+        script = (ASSETS / "phonebook.js").read_text(encoding="utf-8")
+        pool = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert 'Api.get("/workspace/phonebook/departments")' in script
+        assert 'return "/workspace/phonebook?" + params.toString()' in script
+        assert "textContent" in script
+        assert "innerHTML" not in script
+        assert "tel:" in script
+        assert 'href="/workspace/phonebook"' in pool
 
     def test_login_posts_a_urlencoded_form(self) -> None:
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")

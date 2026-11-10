@@ -23,6 +23,15 @@ def normalize_username(username: str) -> str:
     return username.strip().lower()
 
 
+def phone_digits(value: str) -> str:
+    """Оставить цифры номера: «+7 (495) 123-45-67» -> «74951234567».
+
+    Справочник должен находить номер, даже если пользователь набрал его без
+    форматирования (или наоборот — вставил скобки и дефисы из письма).
+    """
+    return "".join(char for char in value if char.isdigit())
+
+
 class EmployeeRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -68,6 +77,70 @@ class EmployeeRepository:
             .limit(params.limit)
         )
         return list(rows.all()), int(total or 0)
+
+    async def phonebook(
+        self,
+        q: str | None = None,
+        department: str | None = None,
+        page: int = 1,
+        size: int = 50,
+    ) -> tuple[list[Employee], int]:
+        """Активные сотрудники для телефонного справочника.
+
+        Поиск идёт по имени, логину, отделу, почте и телефону. Для телефона
+        дополнительно сравниваются только цифры: «495123» найдёт
+        «+7 (495) 123-45-67».
+        """
+        params = PageParams(page=page, size=size)
+        conditions: list[Any] = [Employee.is_active.is_(True)]
+
+        if q and q.strip():
+            pattern = like_pattern(q)
+            matches = [
+                Employee.username.ilike(pattern),
+                Employee.first_name.ilike(pattern),
+                Employee.last_name.ilike(pattern),
+                Employee.department.ilike(pattern),
+                Employee.email.ilike(pattern),
+                Employee.phone.ilike(pattern),
+            ]
+            digits = phone_digits(q)
+            if digits:
+                matches.append(
+                    func.regexp_replace(Employee.phone, r"\D", "", "g").like(
+                        f"%{digits}%"
+                    )
+                )
+            conditions.append(or_(*matches))
+
+        if department and department.strip():
+            conditions.append(Employee.department == department.strip())
+
+        total = await self._session.scalar(
+            select(func.count()).select_from(Employee).where(*conditions)
+        )
+        rows = await self._session.scalars(
+            select(Employee)
+            .where(*conditions)
+            .order_by(Employee.last_name, Employee.first_name, Employee.username)
+            .offset(params.offset)
+            .limit(params.limit)
+        )
+        return list(rows.all()), int(total or 0)
+
+    async def departments(self) -> list[str]:
+        """Непустые отделы активных сотрудников — варианты фильтра."""
+        rows = await self._session.scalars(
+            select(Employee.department)
+            .where(
+                Employee.is_active.is_(True),
+                Employee.department.is_not(None),
+                Employee.department != "",
+            )
+            .distinct()
+            .order_by(Employee.department)
+        )
+        return [name for name in rows.all() if name]
 
     async def all_by_username(self) -> dict[str, Employee]:
         """Весь справочник одним запросом: нужен синхронизации с AD.

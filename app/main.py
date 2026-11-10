@@ -39,6 +39,7 @@ PAGES: dict[str, str] = {
     "/workspace/login": "workspace/login.html",
     "/workspace": "workspace/index.html",
     "/workspace/config": "workspace/admin.html",
+    "/workspace/phonebook": "workspace/phonebook.html",
 }
 
 #: Разрешённые заголовки CORS — только те, что реально использует фронтенд.

@@ -19,7 +19,7 @@ from app.schemas.config import (
     SMTPTestResult,
     SyncAccepted,
 )
-from app.schemas.employee import EmployeeRead, EmployeeShort
+from app.schemas.employee import EmployeeRead, EmployeeShort, PhonebookEntry
 from app.schemas.message import MessageCreate, MessageRead
 from app.schemas.ticket import (
     LogRead,
@@ -45,6 +45,7 @@ __all__ = [
     "MessageCreate",
     "MessageRead",
     "Page",
+    "PhonebookEntry",
     "SMTPConfigRead",
     "SMTPConfigUpdate",
     "SMTPTestRequest",

@@ -161,3 +161,49 @@ class TestWrites:
         employee.department = "helpdesk"
         await repo.save(employee)
         await repo.list(q="noc")
+
+
+class TestPhonebook:
+    async def test_returns_only_active_employees(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="active", phone="+7 (495) 000-00-00")
+        await employee_factory(username="fired", is_active=False, phone="+7 (495) 111-11-11")
+
+        items, total = await repo.phonebook()
+
+        assert total == 1
+        assert [employee.username for employee in items] == ["active"]
+
+    async def test_phone_search_ignores_formatting(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="petrov", phone="+7 (495) 123-45-67")
+        await employee_factory(username="other", phone="+7 (812) 000-00-00")
+
+        items, total = await repo.phonebook(q="495123")
+
+        assert total == 1
+        assert items[0].username == "petrov"
+
+    async def test_department_filter_is_exact(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="it1", department="IT")
+        await employee_factory(username="it2", department="IT-infrastructure")
+
+        items, total = await repo.phonebook(department="IT")
+
+        assert total == 1
+        assert items[0].username == "it1"
+
+    async def test_departments_are_sorted_and_active_only(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="a", department="IT")
+        await employee_factory(username="b", department="Finance")
+        await employee_factory(username="c", department="IT")
+        await employee_factory(username="d", department="IT", is_active=False)
+        await employee_factory(username="e", department=None)
+
+        assert await repo.departments() == ["Finance", "IT"]

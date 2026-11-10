@@ -129,6 +129,15 @@ var Workspace = (function () {
     return (first + second).toUpperCase();
   }
 
+  function telHref(phone) {
+    var value = String(phone || "").trim();
+    var digits = value.replace(/[^\d]/g, "");
+    if (!digits) {
+      return "";
+    }
+    return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
+  }
+
   function isAdmin() {
     return Boolean(state.me && state.me.role === "admin");
   }
@@ -340,15 +349,21 @@ var Workspace = (function () {
     clear(applicant);
     var person = ticket.employee || {};
     [
-      ["Сотрудник", person.display_name || person.username || "—"],
-      ["Логин домена", person.username || "—"],
-      ["E-mail", person.email || "не указан"],
-      ["Телефон", person.phone || "не указан"],
-      ["Подразделение", person.department || "—"]
+      ["Сотрудник", person.display_name || person.username || "—", null],
+      ["Логин домена", person.username || "—", null],
+      ["E-mail", person.email || "не указан", person.email ? "mailto:" + person.email : null],
+      ["Телефон", person.phone || "не указан", person.phone ? telHref(person.phone) : null],
+      ["Подразделение", person.department || "—", null]
     ].forEach(function (pair) {
       var line = tag("div", "flex gap-2");
       line.appendChild(tag("span", "text-slate-500 w-36 shrink-0", pair[0]));
-      line.appendChild(tag("span", "text-slate-800", pair[1]));
+      if (pair[2]) {
+        var link = tag("a", "text-blue-700 hover:underline", pair[1]);
+        link.href = pair[2];
+        line.appendChild(link);
+      } else {
+        line.appendChild(tag("span", "text-slate-800", pair[1]));
+      }
       applicant.appendChild(line);
     });
   }
