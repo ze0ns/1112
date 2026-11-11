@@ -100,6 +100,33 @@ var Phonebook = (function () {
     return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
   }
 
+  /* Формат демо-справочника: «telegram:login», «wa:+7…», «skype:login». */
+  function messengerHref(value) {
+    var text = String(value || "").trim();
+    var divider = text.indexOf(":");
+    if (divider < 0) {
+      return "";
+    }
+    var scheme = text.slice(0, divider).trim().toLowerCase();
+    var rest = text.slice(divider + 1).trim();
+    if (!rest) {
+      return "";
+    }
+    if (scheme === "telegram" || scheme === "tg") {
+      return "https://t.me/" + rest.replace(/^@/, "");
+    }
+    if (scheme === "wa" || scheme === "whatsapp") {
+      return "https://wa.me/" + rest.replace(/\D/g, "");
+    }
+    if (scheme === "viber") {
+      return "viber://chat?number=" + rest.replace(/\D/g, "");
+    }
+    if (scheme === "skype") {
+      return "skype:" + rest + "?chat";
+    }
+    return "";
+  }
+
   function isAdmin() {
     return Boolean(state.me && state.me.role === "admin");
   }
@@ -399,8 +426,20 @@ var Phonebook = (function () {
       mail.href = "mailto:" + person.email;
       contacts.appendChild(mail);
     }
+    if (person.messenger) {
+      if (contacts.firstChild) {
+        contacts.appendChild(tag("span", "text-slate-300", "·"));
+      }
+      var messenger = tag("a", "hover:underline truncate", person.messenger);
+      messenger.href = messengerHref(person.messenger) || "#";
+      if (messenger.href.indexOf("https:") === 0) {
+        messenger.target = "_blank";
+        messenger.rel = "noopener";
+      }
+      contacts.appendChild(messenger);
+    }
     if (person.username) {
-      if (person.email) {
+      if (contacts.firstChild) {
         contacts.appendChild(tag("span", "text-slate-300", "·"));
       }
       contacts.appendChild(tag("span", "font-mono", person.username));
@@ -466,6 +505,7 @@ var Phonebook = (function () {
     el("employee-mobile-phone").value = person.mobile_phone || "";
     el("employee-email").value = person.email || "";
     el("employee-note").value = person.note || "";
+    el("employee-messenger").value = person.messenger || "";
     el("employee-form-error").textContent = "";
     var dialog = el("employee-dialog");
     if (typeof dialog.showModal === "function") {
@@ -495,7 +535,8 @@ var Phonebook = (function () {
       phone: el("employee-phone").value.trim(),
       mobile_phone: el("employee-mobile-phone").value.trim(),
       email: el("employee-email").value.trim(),
-      note: el("employee-note").value.trim()
+      note: el("employee-note").value.trim(),
+      messenger: el("employee-messenger").value.trim()
     };
   }
 

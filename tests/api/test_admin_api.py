@@ -887,6 +887,7 @@ class TestAdminEmployees:
             "phone",
             "mobile_phone",
             "note",
+            "messenger",
             "is_active",
             "last_synced_at",
             "manual_fields",
@@ -913,6 +914,7 @@ class TestAdminEmployees:
                 "position": "Инженер",
                 "mobile_phone": "+7 (922) 000-00-00",
                 "note": "на удалёнке",
+                "messenger": "Telegram:valera",
             },
         )
 
@@ -923,9 +925,11 @@ class TestAdminEmployees:
         assert payload["position"] == "Инженер"
         assert payload["mobile_phone"] == "+7 (922) 000-00-00"
         assert payload["note"] == "на удалёнке"
+        assert payload["messenger"] == "telegram:valera"
         assert payload["email"] == "petrov@corp.local"
         assert payload["manual_fields"] == [
             "department",
+            "messenger",
             "mobile_phone",
             "note",
             "phone",

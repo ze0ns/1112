@@ -299,6 +299,7 @@ class TestWorkspacePages:
             "employee-mobile-phone",
             "employee-email",
             "employee-note",
+            "employee-messenger",
             "employee-reset",
             "print",
         ):
@@ -312,6 +313,8 @@ class TestWorkspacePages:
         assert "person.position" in script
         assert "person.mobile_phone" in script
         assert "person.note" in script
+        assert "person.messenger" in script
+        assert "function messengerHref(value)" in script
         assert "window.print()" in script
         assert "sticky top-0" in page
         # Клик по родителю фильтрует поддерево, а не только сам отдел.

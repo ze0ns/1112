@@ -403,6 +403,7 @@ class TestEmployeeSync:
             username="petrov", department="Цех", phone="3081"
         )
         existing.manual_fields = ["department", "phone"]
+        existing.messenger = "wa:+79001302020"
         directory.users = [
             ldap_user(
                 username="petrov",
@@ -418,6 +419,7 @@ class TestEmployeeSync:
         assert existing.department == "Цех"
         assert existing.phone == "3081"
         assert existing.email == "petrov@corp.local"
+        assert existing.messenger == "wa:+79001302020"
 
     async def test_reads_the_whole_directory_in_one_query(
         self,

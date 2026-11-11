@@ -51,6 +51,7 @@ class EmployeeRead(EmployeeShort):
     phone: str | None = None
     mobile_phone: str | None = None
     note: str | None = None
+    messenger: str | None = None
     is_active: bool
     last_synced_at: datetime | None = None
     #: Поля, которые синхронизация с AD больше не перезаписывает.
@@ -82,6 +83,7 @@ class EmployeeUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=50)
     mobile_phone: str | None = Field(default=None, max_length=50)
     note: str | None = Field(default=None, max_length=500)
+    messenger: str | None = Field(default=None, max_length=100)
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -99,6 +101,24 @@ class EmployeeUpdate(BaseModel):
         if value is None or not value.strip():
             return None
         return normalize_email(value)
+
+    @field_validator("messenger")
+    @classmethod
+    def _messenger(cls, value: str | None) -> str | None:
+        """«Telegram:login» -> «telegram:login»: префикс в нижний регистр.
+
+        Формат совпадает с демо-справочником: ``telegram:имя``, ``wa:+7…``,
+        ``skype:логин``. Рендер на клиенте разбирает префикс и строит ссылку.
+        """
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if ":" in cleaned:
+            scheme, rest = cleaned.split(":", 1)
+            cleaned = scheme.strip().lower() + ":" + rest.strip()
+        return cleaned
 
     @field_validator("department", "position", "phone", "mobile_phone", "note")
     @classmethod
@@ -123,6 +143,7 @@ class PhonebookEntry(EmployeeShort):
     phone: str | None = None
     mobile_phone: str | None = None
     note: str | None = None
+    messenger: str | None = None
 
 
 class DepartmentNode(BaseModel):

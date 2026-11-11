@@ -62,6 +62,7 @@ class TestPhonebookContract:
         assert item["position"] is None
         assert item["mobile_phone"] is None
         assert item["note"] is None
+        assert item["messenger"] is None
         # Служебные поля админского справочника наружу не уходят.
         assert "is_active" not in item
         assert "last_synced_at" not in item

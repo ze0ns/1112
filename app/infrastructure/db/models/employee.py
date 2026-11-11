@@ -37,6 +37,9 @@ class Employee(UUIDPrimaryKeyMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(50))
     mobile_phone: Mapped[str | None] = mapped_column(String(50))
     note: Mapped[str | None] = mapped_column(String(500))
+    #: Мессенджер в формате демо-справочника: «telegram:login», «wa:+7…»,
+    #: «skype:login». В AD такого атрибута нет — заполняется администратором.
+    messenger: Mapped[str | None] = mapped_column(String(100))
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

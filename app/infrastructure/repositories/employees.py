@@ -70,6 +70,7 @@ class EmployeeRepository:
                     Employee.email.ilike(pattern),
                     Employee.phone.ilike(pattern),
                     Employee.mobile_phone.ilike(pattern),
+                    Employee.messenger.ilike(pattern),
                 )
             )
 
@@ -113,6 +114,7 @@ class EmployeeRepository:
                 Employee.phone.ilike(pattern),
                 Employee.mobile_phone.ilike(pattern),
                 Employee.note.ilike(pattern),
+                Employee.messenger.ilike(pattern),
             ]
             digits = phone_digits(q)
             if digits:
