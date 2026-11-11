@@ -88,6 +88,7 @@ class PhonebookNode(TimestampMixin, UUIDPrimaryKeyMixin, Base):
     children: Mapped[list[PhonebookNode]] = relationship(
         back_populates="parent",
         cascade="save-update, merge",
+        passive_deletes=True,  # RESTRICT на parent_id: БД сама откажет (409 в сервисе)
         lazy="selectin",
         order_by="PhonebookNode.sort_order, PhonebookNode.name",
     )
