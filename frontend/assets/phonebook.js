@@ -3,8 +3,16 @@
  *
  * Данные — активные сотрудники из справочника AD. Поиск и фильтр по отделу
  * выполняются на сервере: справочник может быть на тысячи записей, поэтому
- * браузер получает только текущую страницу. Пользовательские строки попадают
- * в DOM исключительно через textContent.
+ * браузер получает только текущую страницу.
+ *
+ * Слева — дерево отделов: в AD отдел хранится плоской строкой с разделителем
+ * «/», поэтому иерархия собирается на сервере разбором сегментов. Клик по
+ * узлу фильтрует справочник по всему поддереву.
+ *
+ * Карточку сотрудника правит только администратор. Изменённые поля сервер
+ * «закрепляет» (manual_fields), и синхронизация с AD их больше не трогает.
+ *
+ * Пользовательские строки попадают в DOM исключительно через textContent.
  */
 var Phonebook = (function () {
   "use strict";
@@ -20,7 +28,11 @@ var Phonebook = (function () {
     total: 0,
     timer: null,
     request: 0,
-    loading: false
+    loading: false,
+    tree: [],
+    expanded: {},
+    editing: null,
+    saving: false
   };
 
   function el(id) {
@@ -88,6 +100,14 @@ var Phonebook = (function () {
     return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
   }
 
+  function isAdmin() {
+    return Boolean(state.me && state.me.role === "admin");
+  }
+
+  function departmentLabel(path) {
+    return path === "__none__" ? "Без отдела" : path;
+  }
+
   function setLoading(value) {
     state.loading = value;
     show(el("loading"), value);
@@ -133,6 +153,125 @@ var Phonebook = (function () {
     return "/workspace/phonebook?" + params.toString();
   }
 
+  /* -- дерево отделов ------------------------------------------------------ */
+  function expandAncestors(path) {
+    var segments = String(path || "").split("/").filter(Boolean);
+    var prefix = "";
+    segments.forEach(function (segment) {
+      prefix = prefix ? prefix + "/" + segment : segment;
+      state.expanded[prefix] = true;
+    });
+  }
+
+  function selectDepartment(path) {
+    window.clearTimeout(state.timer);
+    state.department = path;
+    state.page = 1;
+    el("department").value = path;
+    expandAncestors(path);
+    renderTree();
+    load();
+  }
+
+  function treeNode(node, depth) {
+    var li = tag("li", "min-w-0");
+    var active = state.department === node.path;
+    var hasChildren = node.children.length > 0;
+    var row = tag("div", "flex items-center gap-1 rounded py-1 pr-1 " + (
+      active ? "bg-blue-50 text-blue-800 font-medium" : "hover:bg-slate-50"
+    ));
+    row.style.paddingLeft = (4 + depth * 12) + "px";
+
+    var toggle = tag("button", "w-5 h-5 shrink-0 text-xs text-slate-500 disabled:opacity-0",
+      hasChildren ? (state.expanded[node.path] ? "▾" : "▸") : "·");
+    toggle.type = "button";
+    toggle.disabled = !hasChildren;
+    toggle.setAttribute("aria-label", hasChildren ? "Развернуть отдел" : "");
+    toggle.addEventListener("click", function (event) {
+      event.stopPropagation();
+      state.expanded[node.path] = !state.expanded[node.path];
+      renderTree();
+    });
+    row.appendChild(toggle);
+
+    var label = tag("button", "flex-1 min-w-0 text-left truncate", node.name);
+    label.type = "button";
+    label.title = node.path;
+    label.addEventListener("click", function () {
+      selectDepartment(node.path);
+    });
+    row.appendChild(label);
+    row.appendChild(tag("span", "shrink-0 text-xs text-slate-400", String(node.count)));
+    li.appendChild(row);
+
+    if (hasChildren && state.expanded[node.path]) {
+      var children = tag("ul", "space-y-0.5");
+      node.children.forEach(function (child) {
+        children.appendChild(treeNode(child, depth + 1));
+      });
+      li.appendChild(children);
+    }
+    return li;
+  }
+
+  function totalEmployees() {
+    return state.tree.reduce(function (sum, node) {
+      return sum + node.count;
+    }, 0);
+  }
+
+  function renderTree() {
+    var list = el("department-tree");
+    clear(list);
+
+    var all = tag("li");
+    var allActive = state.department === "";
+    var allRow = tag("div", "flex items-center gap-1 rounded py-1 pr-1 " + (
+      allActive ? "bg-blue-50 text-blue-800 font-medium" : "hover:bg-slate-50"
+    ));
+    allRow.style.paddingLeft = "4px";
+    allRow.appendChild(tag("span", "w-5 h-5 shrink-0"));
+    var allLabel = tag("button", "flex-1 min-w-0 text-left truncate", "Все сотрудники");
+    allLabel.type = "button";
+    allLabel.addEventListener("click", function () {
+      selectDepartment("");
+    });
+    allRow.appendChild(allLabel);
+    allRow.appendChild(tag("span", "shrink-0 text-xs text-slate-400", String(totalEmployees())));
+    all.appendChild(allRow);
+    list.appendChild(all);
+
+    state.tree.forEach(function (node) {
+      list.appendChild(treeNode(node, 0));
+    });
+    show(el("tree-empty"), state.tree.length === 0);
+  }
+
+  function loadTree() {
+    show(el("tree-loading"), true);
+    return Api.get("/workspace/phonebook/tree").then(function (tree) {
+      state.tree = tree;
+      if (state.department) {
+        expandAncestors(state.department);
+      }
+      // Верхний уровень раскрыт сразу: иначе дерево выглядит пустым списком.
+      tree.forEach(function (node) {
+        if (state.expanded[node.path] === undefined) {
+          state.expanded[node.path] = true;
+        }
+      });
+      renderTree();
+      return tree;
+    }).catch(function (error) {
+      if (error.status !== 401) {
+        notice(error.message, "error");
+      }
+      return null;
+    }).finally(function () {
+      show(el("tree-loading"), false);
+    });
+  }
+
   /* -- загрузка и отрисовка ---------------------------------------------- */
   function load() {
     var token = ++state.request;
@@ -173,7 +312,8 @@ var Phonebook = (function () {
     });
 
     show(el("empty"), page.items.length === 0);
-    el("summary").textContent = page.total ? "Найдено: " + page.total : "";
+    var scope = state.department ? " · отдел: " + departmentLabel(state.department) : "";
+    el("summary").textContent = page.total ? "Найдено: " + page.total + scope : "";
     var pages = Math.max(1, Math.ceil(page.total / PAGE_SIZE));
     el("page-info").textContent = page.total
       ? "Страница " + page.page + " из " + pages
@@ -231,7 +371,137 @@ var Phonebook = (function () {
     if (contacts.firstChild) {
       item.appendChild(contacts);
     }
+
+    if (isAdmin()) {
+      var actions = tag("div", "mt-auto pt-2 border-t border-slate-100");
+      var edit = tag("button",
+        "text-xs px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50",
+        "Изменить карточку");
+      edit.type = "button";
+      edit.addEventListener("click", function () {
+        openEmployeeDialog(person);
+      });
+      actions.appendChild(edit);
+      item.appendChild(actions);
+    }
     return item;
+  }
+
+  /* -- карточка сотрудника (только администратор) -------------------------- */
+  function openEmployeeDialog(person) {
+    if (!isAdmin()) {
+      return;
+    }
+    state.editing = person;
+    el("employee-id").value = person.id;
+    el("employee-dialog-title").textContent = "Карточка: " + person.display_name;
+    el("employee-last-name").value = person.last_name || "";
+    el("employee-first-name").value = person.first_name || "";
+    el("employee-department").value = person.department || "";
+    el("employee-phone").value = person.phone || "";
+    el("employee-email").value = person.email || "";
+    el("employee-form-error").textContent = "";
+    var dialog = el("employee-dialog");
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+    el("employee-last-name").focus();
+  }
+
+  function closeEmployeeDialog() {
+    state.editing = null;
+    var dialog = el("employee-dialog");
+    if (typeof dialog.close === "function" && dialog.open) {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  }
+
+  function formValues() {
+    return {
+      last_name: el("employee-last-name").value.trim(),
+      first_name: el("employee-first-name").value.trim(),
+      department: el("employee-department").value.trim(),
+      phone: el("employee-phone").value.trim(),
+      email: el("employee-email").value.trim()
+    };
+  }
+
+  function submitEmployee(event) {
+    event.preventDefault();
+    var person = state.editing;
+    if (!person || state.saving) {
+      return Promise.resolve(null);
+    }
+
+    var values = formValues();
+    var errorBox = el("employee-form-error");
+    if (!values.last_name || !values.first_name) {
+      errorBox.textContent = "Фамилия и имя обязательны";
+      return Promise.resolve(null);
+    }
+
+    // Отправляем только изменённые поля: остальные не «закрепляются» зря.
+    var payload = {};
+    Object.keys(values).forEach(function (field) {
+      if ((person[field] || "") !== values[field]) {
+        payload[field] = values[field];
+      }
+    });
+    if (!Object.keys(payload).length) {
+      errorBox.textContent = "Изменений нет";
+      return Promise.resolve(null);
+    }
+
+    state.saving = true;
+    errorBox.textContent = "";
+    el("employee-save").disabled = true;
+    return Api.patchJson(
+      "/admin/employees/" + encodeURIComponent(person.id),
+      payload
+    ).then(function () {
+      closeEmployeeDialog();
+      notice("Карточка обновлена", null);
+      return Promise.all([loadTree(), load()]);
+    }).catch(function (error) {
+      errorBox.textContent = error.message;
+      return null;
+    }).finally(function () {
+      state.saving = false;
+      el("employee-save").disabled = false;
+    });
+  }
+
+  function resetManualFields() {
+    var person = state.editing;
+    if (!person || state.saving) {
+      return Promise.resolve(null);
+    }
+    if (!window.confirm(
+      "Вернуть поля карточки под управление Active Directory? " +
+      "Текущие значения сохранятся до следующей синхронизации."
+    )) {
+      return Promise.resolve(null);
+    }
+
+    state.saving = true;
+    el("employee-reset").disabled = true;
+    return Api.postJson(
+      "/admin/employees/" + encodeURIComponent(person.id) + "/reset-manual",
+      {}
+    ).then(function () {
+      closeEmployeeDialog();
+      notice("Ручные правки сняты: следующий проход AD обновит поля", null);
+    }).catch(function (error) {
+      el("employee-form-error").textContent = error.message;
+      return null;
+    }).finally(function () {
+      state.saving = false;
+      el("employee-reset").disabled = false;
+    });
   }
 
   /* -- копирование телефона ---------------------------------------------- */
@@ -271,28 +541,16 @@ var Phonebook = (function () {
     document.body.removeChild(area);
   }
 
-  /* -- отделы ------------------------------------------------------------- */
+  /* -- отделы для подсказки в форме --------------------------------------- */
   function loadDepartments() {
     return Api.get("/workspace/phonebook/departments").then(function (items) {
-      var select = el("department");
-      var current = state.department;
-      clear(select);
-      var all = document.createElement("option");
-      all.value = "";
-      all.textContent = "Все отделы";
-      select.appendChild(all);
+      var list = el("department-options");
+      clear(list);
       items.forEach(function (name) {
         var option = document.createElement("option");
         option.value = name;
-        option.textContent = name;
-        select.appendChild(option);
+        list.appendChild(option);
       });
-      select.value = current;
-      if (current && select.value !== current) {
-        // Отдел из ссылки больше не существует — показываем весь справочник.
-        state.department = "";
-        select.value = "";
-      }
     }).catch(function (error) {
       notice(error.message, "error");
     });
@@ -305,7 +563,9 @@ var Phonebook = (function () {
     el("role").textContent = "";
     show(el("admin-link"), false);
     show(el("phonebook-panel"), false);
+    show(el("tree-panel"), false);
     clear(el("results"));
+    clear(el("department-tree"));
     el("summary").textContent = "";
     el("page-info").textContent = "";
     show(el("empty"), false);
@@ -330,6 +590,7 @@ var Phonebook = (function () {
       show(el("admin-link"), me.role === "admin");
       show(el("gate"), false);
       show(el("phonebook-panel"), true);
+      show(el("tree-panel"), true);
       return me;
     }).catch(function (error) {
       showGate(error.message || "Нужен локальный вход в ИТ-отдел");
@@ -339,21 +600,16 @@ var Phonebook = (function () {
 
   /* -- фильтры ------------------------------------------------------------ */
   function resetFilters() {
-    state.q = "";
-    state.department = "";
-    state.page = 1;
     el("search").value = "";
-    el("department").value = "";
-    load();
+    selectDepartment("");
   }
 
   function bindFilters() {
     var form = el("phonebook-filters");
     var search = el("search");
-    var department = el("department");
 
     search.value = state.q;
-    department.value = state.department;
+    el("department").value = state.department;
 
     form.addEventListener("submit", function (event) {
       event.preventDefault();
@@ -370,14 +626,10 @@ var Phonebook = (function () {
       state.timer = window.setTimeout(load, SEARCH_DELAY_MS);
     });
 
-    department.addEventListener("change", function () {
-      window.clearTimeout(state.timer);
-      state.department = department.value;
-      state.page = 1;
-      load();
-    });
-
     el("reset").addEventListener("click", resetFilters);
+    el("tree-reset").addEventListener("click", function () {
+      selectDepartment("");
+    });
     el("prev").addEventListener("click", function () {
       if (state.page > 1) {
         state.page -= 1;
@@ -392,6 +644,10 @@ var Phonebook = (function () {
       Api.clearToken();
       window.location.assign("/workspace/login");
     });
+
+    el("employee-form").addEventListener("submit", submitEmployee);
+    el("employee-cancel").addEventListener("click", closeEmployeeDialog);
+    el("employee-reset").addEventListener("click", resetManualFields);
   }
 
   Api.on("onUnauthorized", function () {
@@ -407,7 +663,7 @@ var Phonebook = (function () {
       if (!me) {
         return null;
       }
-      return loadDepartments().then(load);
+      return Promise.all([loadDepartments(), loadTree()]).then(load);
     });
   }
 
@@ -422,6 +678,7 @@ var Phonebook = (function () {
     state: function () {
       return state;
     },
-    telHref: telHref
+    telHref: telHref,
+    treeNode: treeNode
   };
 })();

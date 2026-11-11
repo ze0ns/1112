@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.schemas.common import normalize_email
 
 
 def _none_to_blank(value: object) -> str:
@@ -48,6 +50,57 @@ class EmployeeRead(EmployeeShort):
     phone: str | None = None
     is_active: bool
     last_synced_at: datetime | None = None
+    #: Поля, которые синхронизация с AD больше не перезаписывает.
+    manual_fields: list[str] = Field(default_factory=list)
+
+    @field_validator("manual_fields", mode="before")
+    @classmethod
+    def _manual_fields_default(cls, value: object) -> list[str]:
+        """Транзиентный объект до flush() несёт None вместо server_default."""
+        return list(value) if value else []
+
+
+class EmployeeUpdate(BaseModel):
+    """Частичное редактирование карточки сотрудника администратором.
+
+    ``extra="forbid"`` не даёт случайно прислать ``username`` или ``is_active``:
+    логин — естественный ключ AD, а активность приходит из каталога.
+    Отсутствующее поле не трогается; пустая строка в контактах означает
+    «очистить».
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=255)
+    department: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=50)
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Имя не может быть пустым")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Имя не может быть пустым")
+        return cleaned
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return normalize_email(value)
+
+    @field_validator("department", "phone")
+    @classmethod
+    def _blank_to_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class PhonebookEntry(EmployeeShort):
@@ -61,3 +114,18 @@ class PhonebookEntry(EmployeeShort):
     email: str | None = None
     department: str | None = None
     phone: str | None = None
+
+
+class DepartmentNode(BaseModel):
+    """Узел дерева отделов.
+
+    Дерево строится из плоских строк AD с разделителем ``/``: отдельной
+    таблицы иерархии нет, потому что источник истины — каталог. ``count`` —
+    число активных сотрудников во всём поддереве, а не только в этом узле:
+    клик по «Администрация» должен показывать и её подразделения.
+    """
+
+    name: str
+    path: str
+    count: int = 0
+    children: list[DepartmentNode] = Field(default_factory=list)

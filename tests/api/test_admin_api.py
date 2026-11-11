@@ -886,7 +886,110 @@ class TestAdminEmployees:
             "phone",
             "is_active",
             "last_synced_at",
+            "manual_fields",
         }
+
+    async def test_admin_can_edit_employee_card_and_pin_fields(
+        self, client: AsyncClient, admin, employee_factory, session: AsyncSession
+    ) -> None:
+        person = await employee_factory(
+            username="petrov",
+            first_name="Пётр",
+            last_name="Петров",
+            department="ИТ",
+            phone="100",
+            email="petrov@corp.local",
+        )
+
+        response = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"phone": "3081", "department": "ИТ/Сервис"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["phone"] == "3081"
+        assert payload["department"] == "ИТ/Сервис"
+        assert payload["email"] == "petrov@corp.local"
+        assert payload["manual_fields"] == ["department", "phone"]
+        stored = await session.get(Employee, person.id)
+        assert stored is not None and stored.phone == "3081"
+
+    async def test_employee_edit_validation(
+        self, client: AsyncClient, admin, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        empty_name = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"first_name": "   "},
+        )
+        bad_email = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"email": "не-адрес"},
+        )
+        foreign_field = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"is_active": False},
+        )
+        no_fields = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={},
+        )
+
+        assert empty_name.status_code == 422
+        assert bad_email.status_code == 422
+        assert foreign_field.status_code == 422
+        assert no_fields.status_code == 409
+
+    async def test_employee_edit_requires_admin(
+        self, client: AsyncClient, admin, engineer, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        engineer_response = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(engineer)),
+            json={"phone": "3081"},
+        )
+        applicant = await employee_factory(username="applicant")
+        applicant_response = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_applicant(applicant)),
+            json={"phone": "3081"},
+        )
+        missing = await client.patch(
+            f"/api/admin/employees/{UUID(int=0)}",
+            headers=bearer(as_staff(admin)),
+            json={"phone": "3081"},
+        )
+
+        assert engineer_response.status_code == 403
+        assert applicant_response.status_code == 403
+        assert missing.status_code == 404
+
+    async def test_admin_can_release_manual_fields(
+        self, client: AsyncClient, admin, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+        await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"phone": "3081"},
+        )
+
+        response = await client.post(
+            f"/api/admin/employees/{person.id}/reset-manual",
+            headers=bearer(as_staff(admin)),
+        )
+
+        assert response.status_code == 200
+        assert response.json()["manual_fields"] == []
 
     async def test_sync_is_accepted_and_queued_as_background_task(
         self, client: AsyncClient, admin, monkeypatch: pytest.MonkeyPatch

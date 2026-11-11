@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Query
 
 from app.api.deps import AdminDep, EmployeeSyncDep
 from app.core.pagination import PageParams
-from app.schemas import EmployeeRead, Page, SyncAccepted
+from app.infrastructure.db.models import Employee
+from app.schemas import EmployeeRead, EmployeeUpdate, Page, SyncAccepted
 from app.workers import jobs
 
 router = APIRouter(prefix="/employees", tags=["admin"])
@@ -32,6 +34,39 @@ async def list_employees(
     return Page[EmployeeRead].build(
         [EmployeeRead.model_validate(employee) for employee in items], total, params
     )
+
+
+@router.patch(
+    "/{employee_id}",
+    response_model=EmployeeRead,
+    summary="Изменить карточку сотрудника вручную",
+)
+async def update_employee(
+    employee_id: UUID,
+    data: EmployeeUpdate,
+    principal: AdminDep,
+    service: EmployeeSyncDep,
+) -> Employee:
+    """Правка карточки администратором.
+
+    Поля, которых нет в теле, не меняются; изменённые «закрепляются» за
+    карточкой и перестают перезаписываться синхронизацией с AD.
+    """
+    return await service.update_employee(employee_id, data, actor=principal.name)
+
+
+@router.post(
+    "/{employee_id}/reset-manual",
+    response_model=EmployeeRead,
+    summary="Вернуть поля карточки под управление AD",
+)
+async def reset_employee_manual_fields(
+    employee_id: UUID,
+    principal: AdminDep,
+    service: EmployeeSyncDep,
+) -> Employee:
+    """Снять ручные правки: следующий проход каталога обновит поля снова."""
+    return await service.reset_manual(employee_id, actor=principal.name)
 
 
 @router.post(

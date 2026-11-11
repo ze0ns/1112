@@ -32,51 +32,131 @@
 
   <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
 
-  <section id="phonebook-panel" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
-    <form id="phonebook-filters" class="flex flex-wrap items-end gap-3" role="search">
-      <label class="text-sm flex-1 min-w-[16rem]">
-        <span class="text-slate-600">Поиск</span>
-        <input id="search" type="search" autocomplete="off" maxlength="100" autofocus
-               class="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-               placeholder="Фамилия, телефон, отдел или e-mail">
-      </label>
-      <label class="text-sm min-w-[14rem]">
-        <span class="text-slate-600">Отдел</span>
-        <select id="department"
-                class="mt-1 w-full rounded border border-slate-300 px-3 py-2 bg-white">
-          <option value="">Все отделы</option>
-        </select>
-      </label>
-      <button id="reset" type="button"
-              class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
-        Сбросить
-      </button>
-    </form>
-
-    <div class="flex flex-wrap items-center gap-3 text-sm text-slate-600 border-t border-slate-100 pt-3">
-      <span id="summary" role="status" aria-live="polite"></span>
-      <span id="loading" class="hidden text-slate-400">Загрузка…</span>
-      <div class="ml-auto flex items-center gap-2">
-        <button id="prev" type="button"
-                class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
-        <span id="page-info" class="text-slate-600"></span>
-        <button id="next" type="button"
-                class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+  <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+    <aside id="tree-panel" class="hidden bg-white rounded-lg shadow p-4 self-start">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="font-semibold text-sm">Отделы</h2>
+        <button id="tree-reset" type="button"
+                class="text-xs px-2 py-1 rounded border border-slate-300 hover:bg-slate-50">
+          Весь справочник
+        </button>
       </div>
-    </div>
+      <p id="tree-loading" class="hidden text-xs text-slate-400 mt-2">Загрузка дерева…</p>
+      <ul id="department-tree" class="mt-2 text-sm space-y-0.5"></ul>
+      <p id="tree-empty" class="hidden text-xs text-slate-500 mt-2">
+        Отделы не заполнены: синхронизация с AD ещё не проходила.
+      </p>
+    </aside>
 
-    <ul id="results" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"></ul>
+    <section id="phonebook-panel" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
+      <form id="phonebook-filters" class="flex flex-wrap items-end gap-3" role="search">
+        <label class="text-sm flex-1 min-w-[16rem]">
+          <span class="text-slate-600">Поиск</span>
+          <input id="search" type="search" autocomplete="off" maxlength="100" autofocus
+                 class="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                 placeholder="Фамилия, телефон, отдел или e-mail">
+        </label>
+        <!-- Отдел выбирается в дереве; скрытое поле хранит путь для формы и ссылки. -->
+        <input id="department" type="hidden" value="">
+        <button id="reset" type="button"
+                class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
+          Сбросить
+        </button>
+      </form>
 
-    <p id="empty" class="hidden text-sm text-slate-500 py-6 text-center">
-      Никого не нашли. Измените запрос или сбросьте фильтры.
-    </p>
-  </section>
+      <div class="flex flex-wrap items-center gap-3 text-sm text-slate-600 border-t border-slate-100 pt-3">
+        <span id="summary" role="status" aria-live="polite"></span>
+        <span id="loading" class="hidden text-slate-400">Загрузка…</span>
+        <div class="ml-auto flex items-center gap-2">
+          <button id="prev" type="button"
+                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
+          <span id="page-info" class="text-slate-600"></span>
+          <button id="next" type="button"
+                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+        </div>
+      </div>
+
+      <ul id="results" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"></ul>
+
+      <p id="empty" class="hidden text-sm text-slate-500 py-6 text-center">
+        Никого не нашли. Измените запрос, отдел или сбросьте фильтры.
+      </p>
+    </section>
+  </div>
 
   <p class="text-xs text-slate-500">
     Справочник обновляется синхронизацией с Active Directory. Показаны только
     активные сотрудники; телефон открывается в телефонии по ссылке <code>tel:</code>.
+    Отделы в дереве построены по путям каталога с разделителем «/».
   </p>
 </main>
+
+<!-- Карточка сотрудника: доступна только администратору. -->
+<dialog id="employee-dialog"
+        class="w-full max-w-lg rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
+  <form id="employee-form" class="p-5 space-y-3" novalidate>
+    <div>
+      <h2 id="employee-dialog-title" class="font-semibold">Карточка сотрудника</h2>
+      <p class="text-xs text-slate-500 mt-1">
+        Изменённые поля перестают перезаписываться синхронизацией с AD.
+      </p>
+    </div>
+
+    <input id="employee-id" type="hidden">
+
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="block text-sm">
+        <span class="text-slate-600">Фамилия</span>
+        <input id="employee-last-name" required maxlength="100"
+               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+      </label>
+      <label class="block text-sm">
+        <span class="text-slate-600">Имя</span>
+        <input id="employee-first-name" required maxlength="100"
+               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+      </label>
+    </div>
+
+    <label class="block text-sm">
+      <span class="text-slate-600">Отдел (путь через «/»)</span>
+      <input id="employee-department" maxlength="255" list="department-options"
+             class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+             placeholder="Администрация/ОП «Офис»">
+      <datalist id="department-options"></datalist>
+    </label>
+
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="block text-sm">
+        <span class="text-slate-600">Телефон</span>
+        <input id="employee-phone" maxlength="50" inputmode="tel"
+               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+               placeholder="+7 (495) 123-45-67 или 3081">
+      </label>
+      <label class="block text-sm">
+        <span class="text-slate-600">E-mail</span>
+        <input id="employee-email" type="email" maxlength="255"
+               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+      </label>
+    </div>
+
+    <p id="employee-form-error" class="text-sm text-red-700"></p>
+
+    <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+      <button id="employee-save" type="submit"
+              class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+        Сохранить
+      </button>
+      <button id="employee-cancel" type="button"
+              class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
+        Отмена
+      </button>
+      <button id="employee-reset" type="button"
+              class="ml-auto px-3 py-2 rounded border border-amber-300 text-sm text-amber-800 hover:bg-amber-50">
+        Вернуть данные AD
+      </button>
+    </div>
+  </form>
+</dialog>
 
 <script src="/assets/api.js"></script>
 <script src="/assets/phonebook.js"></script>

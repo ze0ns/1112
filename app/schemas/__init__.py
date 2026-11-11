@@ -19,7 +19,13 @@ from app.schemas.config import (
     SMTPTestResult,
     SyncAccepted,
 )
-from app.schemas.employee import EmployeeRead, EmployeeShort, PhonebookEntry
+from app.schemas.employee import (
+    DepartmentNode,
+    EmployeeRead,
+    EmployeeShort,
+    EmployeeUpdate,
+    PhonebookEntry,
+)
 from app.schemas.message import MessageCreate, MessageRead
 from app.schemas.ticket import (
     LogRead,
@@ -35,8 +41,10 @@ __all__ = [
     "CategoryCreate",
     "CategoryRead",
     "CategoryUpdate",
+    "DepartmentNode",
     "EmployeeRead",
     "EmployeeShort",
+    "EmployeeUpdate",
     "ErrorResponse",
     "LDAPConfigRead",
     "LDAPConfigUpdate",

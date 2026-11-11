@@ -21,6 +21,7 @@ from app.api.deps import (
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Ticket, TicketStatus, User
 from app.schemas import (
+    DepartmentNode,
     MessageCreate,
     MessageRead,
     Page,
@@ -152,6 +153,19 @@ async def phonebook_departments(
     phonebook: PhonebookDep,
 ) -> list[str]:
     return await phonebook.departments()
+
+
+@router.get(
+    "/phonebook/tree",
+    response_model=list[DepartmentNode],
+    summary="Дерево отделов телефонного справочника",
+)
+async def phonebook_tree(
+    principal: StaffDep,
+    phonebook: PhonebookDep,
+) -> list[DepartmentNode]:
+    """Иерархия отделов из путей AD с числом сотрудников в поддереве."""
+    return await phonebook.tree()
 
 
 @router.get(

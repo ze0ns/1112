@@ -280,6 +280,44 @@ class TestWorkspacePages:
         assert "tel:" in script
         assert 'href="/workspace/phonebook"' in pool
 
+    def test_phonebook_tree_and_admin_editor_are_wired(self) -> None:
+        page = (WORKSPACE / "phonebook.html").read_text(encoding="utf-8")
+        script = (ASSETS / "phonebook.js").read_text(encoding="utf-8")
+
+        for element_id in (
+            "tree-panel",
+            "department-tree",
+            "tree-reset",
+            "tree-empty",
+            "employee-dialog",
+            "employee-form",
+            "employee-last-name",
+            "employee-first-name",
+            "employee-department",
+            "employee-phone",
+            "employee-email",
+            "employee-reset",
+        ):
+            assert f'id="{element_id}"' in page, element_id
+
+        assert 'Api.get("/workspace/phonebook/tree")' in script
+        assert "function treeNode(node, depth)" in script
+        assert "function selectDepartment(path)" in script
+        # Клик по родителю фильтрует поддерево, а не только сам отдел.
+        assert "state.department = path;" in script
+        assert '"/admin/employees/" + encodeURIComponent(person.id)' in script
+        assert '"/reset-manual"' in script
+        assert "isAdmin()" in script
+        # Форма правит только изменённые поля: остальные не закрепляются.
+        assert "Object.keys(values).forEach" in script
+
+    def test_phonebook_edit_is_admin_only(self) -> None:
+        script = (ASSETS / "phonebook.js").read_text(encoding="utf-8")
+
+        assert "function openEmployeeDialog(person)" in script
+        assert "if (!isAdmin()) {" in script
+        assert 'state.me.role === "admin"' in script
+
     def test_login_posts_a_urlencoded_form(self) -> None:
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
         api = (ASSETS / "api.js").read_text(encoding="utf-8")

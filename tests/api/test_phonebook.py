@@ -168,3 +168,95 @@ class TestPhonebookContract:
         response = await api_client.get("/api/workspace/phonebook")
 
         assert response.status_code == 401
+
+
+class TestDepartmentTree:
+    async def test_tree_nests_paths_and_counts_the_subtree(
+        self,
+        api_client: AsyncClient,
+        employee_factory,
+        engineer: User,
+    ) -> None:
+        await employee_factory(username="a", department="Администрация")
+        await employee_factory(username="b", department="Администрация/ОП Мира")
+        await employee_factory(username="c", department="Администрация/ОП Мира")
+        await employee_factory(username="d", department="Бухгалтерия")
+        await employee_factory(
+            username="e", department="Администрация/ОП Мира", is_active=False
+        )
+
+        response = await api_client.get(
+            "/api/workspace/phonebook/tree", headers=auth(engineer)
+        )
+
+        assert response.status_code == 200
+        tree = response.json()
+        assert [node["name"] for node in tree] == ["Администрация", "Бухгалтерия"]
+        administration = tree[0]
+        assert administration["path"] == "Администрация"
+        # Счётчик родителя включает сотрудников подразделений.
+        assert administration["count"] == 3
+        office = administration["children"][0]
+        assert office == {
+            "name": "ОП Мира",
+            "path": "Администрация/ОП Мира",
+            "count": 2,
+            "children": [],
+        }
+
+    async def test_parent_filter_includes_descendants(
+        self,
+        api_client: AsyncClient,
+        employee_factory,
+        engineer: User,
+    ) -> None:
+        await employee_factory(username="root", department="Администрация")
+        await employee_factory(username="child", department="Администрация/ОП Мира")
+        await employee_factory(username="other", department="Администрация-2")
+
+        response = await api_client.get(
+            "/api/workspace/phonebook",
+            params={"department": "Администрация"},
+            headers=auth(engineer),
+        )
+
+        payload = response.json()
+        assert payload["total"] == 2
+        assert {item["username"] for item in payload["items"]} == {"root", "child"}
+
+    async def test_applicant_is_forbidden(
+        self,
+        api_client: AsyncClient,
+        employee_factory,
+        engineer: User,
+    ) -> None:
+        applicant = await employee_factory(username="applicant")
+
+        response = await api_client.get(
+            "/api/workspace/phonebook/tree", headers=employee_auth(applicant)
+        )
+
+        assert response.status_code == 403
+
+    async def test_employees_without_department_are_reachable(
+        self,
+        api_client: AsyncClient,
+        employee_factory,
+        engineer: User,
+    ) -> None:
+        await employee_factory(username="root", department="ИТ")
+        await employee_factory(username="no-dept", department=None)
+
+        tree = await api_client.get(
+            "/api/workspace/phonebook/tree", headers=auth(engineer)
+        )
+        filtered = await api_client.get(
+            "/api/workspace/phonebook",
+            params={"department": "__none__"},
+            headers=auth(engineer),
+        )
+
+        assert [node["name"] for node in tree.json()] == ["Без отдела", "ИТ"]
+        assert tree.json()[0]["count"] == 1
+        assert filtered.json()["total"] == 1
+        assert filtered.json()["items"][0]["username"] == "no-dept"

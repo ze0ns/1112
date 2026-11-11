@@ -17,14 +17,18 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import Conflict, NotFound
 from app.core.logging import get_logger
 from app.infrastructure.db.models import Employee
 from app.infrastructure.ldap.client import LDAPClient, LDAPConfigData, LDAPUser
 from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
+from app.schemas.employee import EmployeeUpdate
 from app.services.settings import load_ldap_data
 
 logger = get_logger(__name__)
@@ -74,6 +78,64 @@ class EmployeeSyncService:
         он его создаёт и обновляет по данным каталога.
         """
         return await self._employees.list(q, page, size)
+
+    async def get(self, employee_id: UUID) -> Employee:
+        employee = await self._employees.get_by_id(employee_id)
+        if employee is None:
+            raise NotFound("Сотрудник не найден")
+        return employee
+
+    async def update_employee(
+        self, employee_id: UUID, payload: EmployeeUpdate, *, actor: str
+    ) -> Employee:
+        """Ручная правка карточки администратором.
+
+        Изменённые поля запоминаются в ``manual_fields``: иначе следующая
+        синхронизация вернула бы данные каталога, и правка «добавочный 3081»
+        жила бы до первого обхода AD. Правка и признак фиксируются одним
+        коммитом — карточка не может остаться «наполовину ручной».
+        """
+        employee = await self.get(employee_id)
+        changes: dict[str, Any] = payload.model_dump(exclude_unset=True)
+        if not changes:
+            raise Conflict("Нужно изменить хотя бы одно поле карточки")
+
+        manual = set(employee.manual_fields or [])
+        for field, value in changes.items():
+            setattr(employee, field, value)
+            manual.add(field)
+        employee.manual_fields = sorted(manual)
+
+        await self._employees.save(employee)
+        await self._session.commit()
+        logger.info(
+            "employee card updated: actor=%s username=%s fields=%s",
+            actor,
+            employee.username,
+            ",".join(sorted(changes)),
+        )
+        return employee
+
+    async def reset_manual(self, employee_id: UUID, *, actor: str) -> Employee:
+        """Разрешить синхронизации снова управлять всеми полями карточки.
+
+        Значения не перечитываются из AD здесь же: следующий проход каталога
+        приведёт их к данным каталога. Отдельный вызов нужен, чтобы админ
+        понимал, что «закрепление» снято, и не ждал этого молча.
+        """
+        employee = await self.get(employee_id)
+        if not employee.manual_fields:
+            return employee
+
+        employee.manual_fields = []
+        await self._employees.save(employee)
+        await self._session.commit()
+        logger.info(
+            "employee manual overrides reset: actor=%s username=%s",
+            actor,
+            employee.username,
+        )
+        return employee
 
     async def sync_all(self) -> SyncResult:
         """Один проход каталога. Исключение = никаких записей в БД."""
@@ -162,9 +224,16 @@ class EmployeeSyncService:
 
     @staticmethod
     def _apply(employee: Employee, user: LDAPUser) -> bool:
-        """Обновить только реально изменившиеся поля; вернуть факт изменения."""
+        """Обновить только реально изменившиеся поля; вернуть факт изменения.
+
+        Поля из ``manual_fields`` не трогаются: администратор уже решил, что
+        для этой карточки источник истины — ручная правка, а не каталог.
+        """
         changed = False
+        manual = set(employee.manual_fields or [])
         for field in _TRACKED_FIELDS:
+            if field in manual:
+                continue
             current = getattr(employee, field)
             incoming = getattr(user, field)
             if current != incoming:

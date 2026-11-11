@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Employee
-from app.infrastructure.repositories.search import like_pattern
+from app.infrastructure.repositories.search import ILIKE_ESCAPE, escape_ilike, like_pattern
+
+#: Псевдо-путь для сотрудников без отдела. Настоящий путь из AD не может быть
+#: пустым, поэтому значение не конфликтует с данными каталога.
+NO_DEPARTMENT_PATH = "__none__"
 
 
 def normalize_username(username: str) -> str:
@@ -114,7 +118,24 @@ class EmployeeRepository:
             conditions.append(or_(*matches))
 
         if department and department.strip():
-            conditions.append(Employee.department == department.strip())
+            value = department.strip()
+            if value == NO_DEPARTMENT_PATH:
+                conditions.append(
+                    or_(Employee.department.is_(None), Employee.department == "")
+                )
+            else:
+                # Узел дерева включает поддерево: «Администрация» показывает и
+                # «Администрация/ОП …». Совпадение по префиксу с разделителем не
+                # путает «IT» и «IT-infrastructure», поэтому старый точный фильтр
+                # продолжает работать как раньше.
+                conditions.append(
+                    or_(
+                        Employee.department == value,
+                        Employee.department.like(
+                            f"{escape_ilike(value)}/%", escape=ILIKE_ESCAPE
+                        ),
+                    )
+                )
 
         total = await self._session.scalar(
             select(func.count()).select_from(Employee).where(*conditions)
@@ -141,6 +162,22 @@ class EmployeeRepository:
             .order_by(Employee.department)
         )
         return [name for name in rows.all() if name]
+
+    async def department_counts(self) -> list[tuple[str, int]]:
+        """Плоские отделы активных сотрудников с числом людей в каждом.
+
+        Один запрос вместо загрузки всех строк: дерево собирается в памяти, а
+        из БД приходит только пара «путь — количество». Пустой отдел отдаётся
+        как ``""``: такие сотрудники попадают в узел «Без отдела», иначе они
+        были бы недоступны при навигации по дереву.
+        """
+        rows = await self._session.execute(
+            select(Employee.department, func.count())
+            .where(Employee.is_active.is_(True))
+            .group_by(Employee.department)
+            .order_by(Employee.department)
+        )
+        return [(name or "", int(count)) for name, count in rows.all()]
 
     async def all_by_username(self) -> dict[str, Employee]:
         """Весь справочник одним запросом: нужен синхронизации с AD.

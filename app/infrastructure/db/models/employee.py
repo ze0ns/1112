@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import DateTime, String, true
+from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.db.base import Base
@@ -34,3 +36,10 @@ class Employee(UUIDPrimaryKeyMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(50))
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    #: Поля, которые администратор изменил вручную. Синхронизация с AD их
+    #: пропускает, иначе правка «телефон добавочный 3081» жила бы до первого
+    #: прохода каталога. Список сбрасывается отдельным действием.
+    manual_fields: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=sql_text("'[]'::jsonb")
+    )

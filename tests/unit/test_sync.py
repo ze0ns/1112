@@ -389,6 +389,35 @@ class TestEmployeeSync:
         assert existing.department == "Цех №2"
         assert existing.last_synced_at is not None
 
+    async def test_manual_fields_are_not_overwritten_by_ad(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Ручная правка администратора переживает проход каталога."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        existing = await employee_factory(
+            username="petrov", department="Цех", phone="3081"
+        )
+        existing.manual_fields = ["department", "phone"]
+        directory.users = [
+            ldap_user(
+                username="petrov",
+                department="Цех №2",
+                phone="+7 495 999",
+                email="petrov@corp.local",
+            )
+        ]
+
+        result = await sync_service.sync_all()
+
+        assert result.updated == 1
+        assert existing.department == "Цех"
+        assert existing.phone == "3081"
+        assert existing.email == "petrov@corp.local"
+
     async def test_reads_the_whole_directory_in_one_query(
         self,
         sync_service: EmployeeSyncService,

@@ -44,6 +44,7 @@ EXPECTED_API_PATHS = {
     "/api/workspace/tickets/{ticket_id}/messages",
     "/api/workspace/phonebook",
     "/api/workspace/phonebook/departments",
+    "/api/workspace/phonebook/tree",
     "/api/admin/config/ldap",
     "/api/admin/config/smtp",
     "/api/admin/config/smtp/test",
@@ -52,6 +53,8 @@ EXPECTED_API_PATHS = {
     "/api/admin/users",
     "/api/admin/users/{user_id}",
     "/api/admin/employees",
+    "/api/admin/employees/{employee_id}",
+    "/api/admin/employees/{employee_id}/reset-manual",
     "/api/admin/employees/sync",
 }
 
