@@ -2,6 +2,11 @@
  * Логика страницы заявителя: список своих заявок, создание, карточка с
  * перепиской и вложениями, опрос обновлений каждые 5 секунд.
  *
+ * Карточка заявки повторяет рабочее место ИТ-отдела: вкладки «Заявка |
+ * Заявитель | Исполнитель | История», выделенное описание и переписка
+ * в виде чата. Отличия только в правах: заявитель не берёт заявку в работу,
+ * не закрывает её и не передаёт исполнителю.
+ *
  * Все данные из API попадают в DOM только через textContent: присваивание
  * внутреннего HTML пользовательским строкам запрещено (тема и сообщения — ввод
  * человека), иначе заявка «<img src=x onerror=…>» станет кодом на странице.
@@ -10,6 +15,7 @@ var HelpdeskUser = (function () {
   "use strict";
 
   var POLL_INTERVAL_MS = 5000;
+  var LIST_EVERY_TICKS = 3;
   var PAGE_SIZE = 20;
 
   var state = {
@@ -20,8 +26,10 @@ var HelpdeskUser = (function () {
     page: 1,
     status: "",
     selected: null,
+    tick: 0,
     pollTimer: null,
-    loading: false
+    busy: false,
+    detailTab: "ticket"
   };
 
   function el(id) {
@@ -42,6 +50,12 @@ var HelpdeskUser = (function () {
   function clear(node) {
     while (node && node.firstChild) {
       node.removeChild(node.firstChild);
+    }
+  }
+
+  function show(node, visible) {
+    if (node) {
+      node.classList.toggle("hidden", !visible);
     }
   }
 
@@ -92,17 +106,61 @@ var HelpdeskUser = (function () {
     return date.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
   }
 
+  function formatAge(value) {
+    var date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return "";
+    }
+    var hours = Math.max(0, (Date.now() - date.getTime()) / 3600000);
+    if (hours < 1) {
+      return "меньше часа";
+    }
+    if (hours < 48) {
+      return Math.round(hours) + " ч";
+    }
+    return Math.round(hours / 24) + " дн";
+  }
+
+  function initials(name) {
+    var parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) {
+      return "?";
+    }
+    var first = parts[0].charAt(0);
+    var second = parts.length > 1 ? parts[1].charAt(0) : "";
+    return (first + second).toUpperCase();
+  }
+
+  function telHref(phone) {
+    var value = String(phone || "").trim();
+    var digits = value.replace(/[^\d]/g, "");
+    if (!digits) {
+      return "";
+    }
+    return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
+  }
+
   function meName() {
     return state.me ? state.me.name : "";
   }
 
   /* -- список заявок ---------------------------------------------------- */
+  function renderTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (button) {
+      var active = button.getAttribute("data-tab") === state.status;
+      button.className = "tab px-3 py-1.5 rounded text-sm border " + (
+        active ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 hover:bg-slate-100"
+      );
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
   function renderList() {
     var list = el("ticket-list");
     clear(list);
     state.tickets.forEach(function (ticket) {
-      var row = tag("li", "py-2");
-      var button = tag("button", "w-full text-left flex items-start gap-3 hover:bg-slate-50 rounded px-2 py-1");
+      var row = tag("li", "py-1");
+      var button = tag("button", "w-full text-left flex items-start gap-3 rounded px-2 py-1.5 hover:bg-slate-50");
       button.type = "button";
 
       var badge = tag("span", "shrink-0 mt-0.5 text-xs px-2 py-0.5 rounded-full " + statusClasses(ticket.status),
@@ -112,7 +170,7 @@ var HelpdeskUser = (function () {
       var meta = tag("span", "block text-xs text-slate-500");
       meta.textContent = [
         ticket.category ? ticket.category.name : "без категории",
-        formatDate(ticket.created_at),
+        formatDate(ticket.created_at) + (ticket.status === "new" ? " (" + formatAge(ticket.created_at) + ")" : ""),
         ticket.assignee ? "исполнитель: " + ticket.assignee.full_name : "исполнитель не назначен"
       ].join(" · ");
       body.appendChild(meta);
@@ -122,15 +180,20 @@ var HelpdeskUser = (function () {
       button.addEventListener("click", function () {
         openTicket(ticket.id);
       });
+      if (state.selected === ticket.id) {
+        row.className += " bg-blue-50";
+        button.insertBefore(tag("span", "shrink-0 text-blue-700 mt-0.5 text-xs", "→"), body);
+      }
       row.appendChild(button);
       list.appendChild(row);
     });
 
-    el("tickets-empty").classList.toggle("hidden", state.tickets.length > 0);
+    show(el("tickets-empty"), state.tickets.length === 0);
     var pages = Math.max(1, Math.ceil(state.total / PAGE_SIZE));
     el("page-info").textContent = "Страница " + state.page + " из " + pages + ", всего " + state.total;
     el("page-prev").disabled = state.page <= 1;
     el("page-next").disabled = state.page >= pages;
+    renderTabs();
   }
 
   function loadTickets() {
@@ -144,21 +207,14 @@ var HelpdeskUser = (function () {
       state.total = page.total;
       renderList();
       if (state.selected) {
-        refreshSelected();
+        return refreshSelected();
       }
+      return null;
     });
   }
 
   /* -- карточка --------------------------------------------------------- */
-  function renderDetail(ticket) {
-    el("detail-placeholder").classList.toggle("hidden", Boolean(ticket));
-    el("detail-body").classList.toggle("hidden", !ticket);
-    if (!ticket) {
-      return;
-    }
-
-    el("detail-subject").textContent = ticket.subject;
-
+  function renderMeta(ticket) {
     var meta = el("detail-meta");
     clear(meta);
     [
@@ -166,7 +222,6 @@ var HelpdeskUser = (function () {
       ["Категория", ticket.category ? ticket.category.name : "—"],
       ["Создана", formatDate(ticket.created_at)],
       ["Обновлена", formatDate(ticket.updated_at)],
-      ["Исполнитель", ticket.assignee ? ticket.assignee.full_name : "не назначен"],
       ["Закрыта", ticket.closed_at ? formatDate(ticket.closed_at) : "—"]
     ].forEach(function (pair) {
       var line = tag("div", "flex gap-2");
@@ -175,41 +230,102 @@ var HelpdeskUser = (function () {
       meta.appendChild(line);
     });
 
-    el("detail-description").textContent = ticket.description;
+    var applicant = el("applicant-details");
+    clear(applicant);
+    var person = ticket.employee || {};
+    [
+      ["Сотрудник", person.display_name || person.username || "—", null],
+      ["Логин домена", person.username || "—", null],
+      ["E-mail", person.email || "не указан", person.email ? "mailto:" + person.email : null],
+      ["Телефон", person.phone || "не указан", person.phone ? telHref(person.phone) : null],
+      ["Подразделение", person.department || "—", null]
+    ].forEach(function (pair) {
+      var line = tag("div", "flex gap-2");
+      line.appendChild(tag("span", "text-slate-500 w-36 shrink-0", pair[0]));
+      if (pair[2]) {
+        var link = tag("a", "text-blue-700 hover:underline", pair[1]);
+        link.href = pair[2];
+        line.appendChild(link);
+      } else {
+        line.appendChild(tag("span", "text-slate-800", pair[1]));
+      }
+      applicant.appendChild(line);
+    });
+  }
 
-    var logs = el("detail-logs");
-    clear(logs);
-    (ticket.logs || []).forEach(function (entry) {
-      logs.appendChild(tag("li", null, formatDate(entry.created_at) + " — " + entry.text));
+  function renderAssigneeInfo(ticket) {
+    var box = el("assignee-current");
+    if (!box) {
+      return;
+    }
+    clear(box);
+    var person = ticket.assignee || null;
+    [
+      ["ФИО", person ? person.full_name : "не назначен"],
+      ["Логин", person ? person.login : "—"]
+    ].forEach(function (pair) {
+      var line = tag("div", "flex gap-2");
+      line.appendChild(tag("span", "text-slate-500 w-28 shrink-0", pair[0]));
+      line.appendChild(tag("span", "text-slate-800", pair[1]));
+      box.appendChild(line);
     });
 
-    var messages = el("detail-messages");
-    clear(messages);
-    (ticket.messages || []).forEach(function (message) {
-      var row = tag("li", "rounded border border-slate-200 p-2");
-      var mine = message.author_kind !== "employee";
-      row.className += mine ? " bg-blue-50" : " bg-slate-50";
-      var head = tag("div", "text-xs text-slate-500 flex flex-wrap gap-2");
-      head.appendChild(tag("span", "font-medium", message.author_name || "—"));
+    el("assign-hint").textContent = person
+      ? "Заявку ведёт ИТ-отдел. Передать её другому исполнителю может инженер или администратор."
+      : "Исполнитель ещё не назначен: заявку возьмёт свободный инженер ИТ-отдела.";
+    show(el("assign-hint"), true);
+  }
+
+  function renderMessages(ticket) {
+    var list = el("detail-messages");
+    clear(list);
+    var items = ticket.messages || [];
+
+    items.forEach(function (message) {
+      var fromStaff = message.author_kind === "user";
+      var row = tag("li", "flex items-end gap-2 " + (
+        fromStaff ? "justify-end" : "justify-start"
+      ));
+
+      var avatar = tag("span", "shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold " + (
+        fromStaff ? "bg-blue-100 text-blue-800" : "bg-slate-200 text-slate-700"
+      ), initials(message.author_name));
+
+      var bubble = tag("div", "max-w-[85%] min-w-0");
+      var head = tag("div", "text-xs text-slate-500 mb-1 flex flex-wrap gap-2 " + (
+        fromStaff ? "justify-end" : "justify-start"
+      ));
+      head.appendChild(tag("span", "font-medium text-slate-700", message.author_name || "—"));
       head.appendChild(tag("span", null, formatDate(message.created_at)));
-      head.appendChild(tag("span", mine ? "text-blue-700" : "text-slate-500",
-        mine ? "ИТ-отдел" : "вы"));
-      row.appendChild(head);
-      row.appendChild(tag("p", "text-sm mt-1 whitespace-pre-wrap", message.body));
-      messages.appendChild(row);
-    });
-    el("messages-empty").classList.toggle("hidden", (ticket.messages || []).length > 0);
+      bubble.appendChild(head);
+      bubble.appendChild(tag("p", "rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words " + (
+        fromStaff ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-800"
+      ), message.body));
 
-    renderAttachments(ticket);
-    el("reply-body").disabled = false;
-    el("reply-submit").disabled = false;
+      // ИТ-отдел справа, заявитель слева — как в обычном чате.
+      if (fromStaff) {
+        row.appendChild(bubble);
+        row.appendChild(avatar);
+      } else {
+        row.appendChild(avatar);
+        row.appendChild(bubble);
+      }
+      list.appendChild(row);
+    });
+
+    var count = el("messages-count");
+    if (count) {
+      count.textContent = String(items.length);
+      show(count, items.length > 0);
+    }
+    show(el("messages-empty"), items.length === 0);
   }
 
   function renderAttachments(ticket) {
     var list = el("detail-attachments");
     clear(list);
     var files = ticket.attachments || [];
-    el("attachments-empty").classList.toggle("hidden", files.length > 0);
+    show(el("attachments-empty"), files.length === 0);
     files.forEach(function (file) {
       var row = tag("li", "flex items-center gap-2");
       row.appendChild(tag("span", "truncate", file.filename));
@@ -223,6 +339,64 @@ var HelpdeskUser = (function () {
       row.appendChild(button);
       list.appendChild(row);
     });
+  }
+
+  function renderDetailTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-detail-tab]"), function (button) {
+      var name = button.getAttribute("data-detail-tab") || "ticket";
+      var active = name === state.detailTab;
+      button.className = "detail-tab px-3 py-1.5 rounded-t text-sm border-b-2 " + (
+        active
+          ? "border-blue-700 text-blue-800 font-medium"
+          : "border-transparent text-slate-500 hover:text-slate-800"
+      );
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      show(document.querySelector('[data-detail-panel="' + name + '"]'), active);
+    });
+  }
+
+  function applyActionState(ticket) {
+    var reply = el("reply-submit");
+    var reload = el("reload");
+    el("reply-body").disabled = state.busy;
+    reply.disabled = state.busy;
+    if (reload) {
+      reload.disabled = state.busy;
+    }
+
+    // Заявитель может писать всегда: сообщение по закрытой заявке возвращает
+    // её в работу (правило сервиса сообщений), поэтому кнопка не блокируется.
+    var hint = ticket.status === "closed"
+      ? "Заявка закрыта. Новое сообщение вернёт её в работу."
+      : "";
+    el("reply-hint").textContent = hint;
+    show(el("reply-hint"), Boolean(hint));
+    show(el("actions-hint"), false);
+  }
+
+  function renderDetail(ticket) {
+    show(el("detail-placeholder"), !ticket);
+    show(el("detail-body"), Boolean(ticket));
+    if (!ticket) {
+      return;
+    }
+
+    el("detail-subject").textContent = ticket.subject;
+    renderMeta(ticket);
+    el("detail-description").textContent = ticket.description;
+
+    var logs = el("detail-logs");
+    clear(logs);
+    (ticket.logs || []).forEach(function (entry) {
+      logs.appendChild(tag("li", null, formatDate(entry.created_at) + " — " + entry.text));
+    });
+    show(el("history-empty"), (ticket.logs || []).length === 0);
+
+    renderMessages(ticket);
+    renderAttachments(ticket);
+    renderAssigneeInfo(ticket);
+    applyActionState(ticket);
+    renderDetailTabs();
   }
 
   function fetchDetail(ticketId) {
@@ -249,6 +423,9 @@ var HelpdeskUser = (function () {
   }
 
   function openTicket(ticketId) {
+    if (state.selected !== ticketId) {
+      state.detailTab = "ticket";
+    }
     state.selected = ticketId;
     el("create-status").textContent = "";
     return fetchDetail(ticketId).catch(function (error) {
@@ -275,9 +452,11 @@ var HelpdeskUser = (function () {
       if (document.hidden) {
         return;
       }
-      loadTickets().catch(function () {
-        /* временная потеря связи: следующий цикл всё равно обновит */
-      });
+      state.tick += 1;
+      refreshSelected().catch(function () { /* догоним следующим циклом */ });
+      if (state.tick % LIST_EVERY_TICKS === 0) {
+        loadTickets().catch(function () { /* список не критичен для чата */ });
+      }
     }, POLL_INTERVAL_MS);
   }
 
@@ -334,9 +513,11 @@ var HelpdeskUser = (function () {
       el("create-form").reset();
       el("category").value = "";
       state.page = 1;
+      state.status = "";
       el("create-status").textContent = "Заявка " + (ticket.subject || "") + " создана";
       notice("Заявка отправлена, ИТ-отдел уведомлён.", null);
       state.selected = ticket.id;
+      state.detailTab = "ticket";
       renderDetail(ticket);
       syncPolling(ticket);
       return loadTickets();
@@ -361,23 +542,45 @@ var HelpdeskUser = (function () {
     }
 
     var button = el("reply-submit");
-    button.disabled = true;
-    el("reply-status").textContent = "Отправляем…";
+    state.busy = true;
+    applyActionState({ status: "in_progress" });
+    el("reply-hint").textContent = "Отправляем…";
+    show(el("reply-hint"), true);
 
     return Api.postJson("/tickets/" + encodeURIComponent(state.selected) + "/messages", { body: body })
       .then(function () {
+        state.busy = false;
         el("reply-body").value = "";
-        el("reply-status").textContent = "Отправлено";
+        notice("Сообщение отправлено", null);
         return refreshSelected().then(function () {
           return loadTickets();
         });
       })
       .catch(function (error) {
+        state.busy = false;
         notice(error.message, "error");
+        return refreshSelected();
       })
       .finally(function () {
+        state.busy = false;
         button.disabled = false;
+        el("reply-body").disabled = false;
+        var reload = el("reload");
+        if (reload) {
+          reload.disabled = false;
+        }
       });
+  }
+
+  function reloadTicket() {
+    if (!state.selected) {
+      return Promise.resolve(null);
+    }
+    return refreshSelected().then(function () {
+      notice("Заявка обновлена", null);
+    }).catch(function (error) {
+      notice(error.message, "error");
+    });
   }
 
   /* -- вспомогательное -------------------------------------------------- */
@@ -450,14 +653,26 @@ var HelpdeskUser = (function () {
   function start() {
     el("create-form").addEventListener("submit", submitTicket);
     el("reply-form").addEventListener("submit", submitReply);
+    el("reload").addEventListener("click", reloadTicket);
     el("file").addEventListener("change", onFileChange);
-    el("status-filter").addEventListener("change", function (event) {
-      state.status = event.target.value;
-      state.page = 1;
-      loadTickets().catch(function (error) {
-        notice(error.message, "error");
+
+    Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (button) {
+      button.addEventListener("click", function () {
+        state.status = button.getAttribute("data-tab") || "";
+        state.page = 1;
+        loadTickets().catch(function (error) {
+          notice(error.message, "error");
+        });
       });
     });
+
+    Array.prototype.forEach.call(document.querySelectorAll("[data-detail-tab]"), function (button) {
+      button.addEventListener("click", function () {
+        state.detailTab = button.getAttribute("data-detail-tab") || "ticket";
+        renderDetailTabs();
+      });
+    });
+
     el("page-prev").addEventListener("click", function () {
       if (state.page > 1) {
         state.page -= 1;
@@ -499,8 +714,14 @@ var HelpdeskUser = (function () {
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
         stopPolling();
-      } else if (state.me) {
-        loadTickets().catch(function () { /* догоним на следующем цикле */ });
+        return;
+      }
+      if (!state.me) {
+        return;
+      }
+      loadTickets().catch(function () { /* догоним на следующем цикле */ });
+      if (state.selected) {
+        refreshSelected().catch(function () { /* догоним */ });
       }
     });
     window.addEventListener("pagehide", stopPolling);
@@ -545,6 +766,7 @@ var HelpdeskUser = (function () {
     start: start,
     state: function () { return state; },
     POLL_INTERVAL_MS: POLL_INTERVAL_MS,
+    LIST_EVERY_TICKS: LIST_EVERY_TICKS,
     validateForm: validateForm,
     statusLabel: statusLabel,
     formatDate: formatDate

@@ -416,6 +416,68 @@ class TestWorkspacePages:
         assert "refreshSelected().catch" in workspace
 
 
+class TestApplicantTicketCard:
+    """Карточка заявителя повторяет рабочее место ИТ-отдела."""
+
+    @pytest.fixture(scope="class")
+    def page(self) -> str:
+        return (FRONTEND / "index.html").read_text(encoding="utf-8")
+
+    @pytest.fixture(scope="class")
+    def script(self) -> str:
+        return (ASSETS / "user.js").read_text(encoding="utf-8")
+
+    def test_sections_are_the_same_tabs(self, page: str, script: str) -> None:
+        for name in ("ticket", "applicant", "assignee", "history"):
+            assert f'data-detail-tab="{name}"' in page
+            assert f'data-detail-panel="{name}"' in page
+        for element_id in (
+            "detail-panel-applicant",
+            "detail-panel-assignee",
+            "detail-panel-history",
+            "applicant-details",
+            "assignee-current",
+            "detail-logs",
+            "history-empty",
+        ):
+            assert f'id="{element_id}"' in page, element_id
+        assert "function renderDetailTabs()" in script
+        assert 'state.detailTab = "ticket"' in script
+
+    def test_description_and_chat_match_the_workspace(self, page: str, script: str) -> None:
+        assert 'id="description-card"' in page
+        assert "border-l-4 border-l-blue-600 bg-blue-50" in page
+        assert "function renderMessages(ticket)" in script
+        assert 'fromStaff ? "justify-end" : "justify-start"' in script
+        assert "rounded-2xl" in script
+        assert 'id="messages-count"' in page
+
+    def test_status_filter_is_a_tab_row(self, page: str, script: str) -> None:
+        for status in ("", "new", "in_progress", "closed"):
+            assert f'data-tab="{status}"' in page
+        assert "function renderTabs()" in script
+        assert 'button.getAttribute("data-tab")' in script
+
+    def test_actions_are_in_one_row_with_the_reply_button(self, page: str) -> None:
+        markers = ['id="reply-body"', 'id="reply-submit"', 'id="reload"']
+        positions = [page.index(marker) for marker in markers]
+        assert positions == sorted(positions)
+        assert page.index('id="reload"') < page.index(
+            "</form>", page.index('id="reply-form"')
+        )
+
+    def test_applicant_cannot_take_close_or_reassign(self, page: str, script: str) -> None:
+        assert 'id="take"' not in page
+        assert 'id="close"' not in page
+        assert 'id="assignee-select"' not in page
+        assert '"/take"' not in script
+        assert '"/close"' not in script
+        assert '"/assign"' not in script
+        # Контакты исполнителя и заявителя — ссылками, как в рабочем месте.
+        assert 'person.email ? "mailto:" + person.email' in script
+        assert "telHref(person.phone)" in script
+
+
 class TestAdminPages:
     @pytest.fixture(scope="class")
     def page(self) -> str:

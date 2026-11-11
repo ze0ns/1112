@@ -13,7 +13,7 @@
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen">
 <header class="bg-slate-900 text-slate-50">
-  <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-lg font-semibold">Helpdesk</h1>
     <p class="text-sm text-slate-300">Заявки в ИТ-отдел</p>
     <div class="ml-auto flex items-center gap-3 text-sm">
@@ -26,7 +26,7 @@
   </div>
 </header>
 
-<main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+<main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
   <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
     <h2 class="font-semibold text-amber-900">Нужен доменный вход</h2>
     <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
@@ -62,7 +62,7 @@
 
   <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
 
-  <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
     <section class="space-y-6">
       <form id="create-form" class="bg-white rounded-lg shadow p-4 space-y-3" novalidate>
         <h2 class="font-semibold">Новая заявка</h2>
@@ -104,20 +104,22 @@
       </form>
 
       <section class="bg-white rounded-lg shadow p-4">
-        <div class="flex flex-wrap items-center gap-3 mb-3">
-          <h2 class="font-semibold">Мои заявки</h2>
-          <label class="ml-auto text-sm flex items-center gap-2">
-            <span class="text-slate-600">Статус</span>
-            <select id="status-filter" class="rounded border border-slate-300 px-2 py-1 bg-white">
-              <option value="">Все</option>
-              <option value="new">Новые</option>
-              <option value="in_progress">В работе</option>
-              <option value="closed">Закрытые</option>
-            </select>
-          </label>
+        <h2 class="font-semibold mb-3">Мои заявки</h2>
+
+        <div class="flex flex-wrap gap-1 mb-3" role="tablist" aria-label="Фильтр по статусу">
+          <button type="button" data-tab=""
+                  class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Все</button>
+          <button type="button" data-tab="new"
+                  class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Новые</button>
+          <button type="button" data-tab="in_progress"
+                  class="tab px-3 py-1.5 rounded text-sm border border-slate-300">В работе</button>
+          <button type="button" data-tab="closed"
+                  class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Закрытые</button>
         </div>
+
         <ul id="ticket-list" class="divide-y divide-slate-200"></ul>
-        <p id="tickets-empty" class="text-sm text-slate-500 py-2">Заявок пока нет.</p>
+        <p id="tickets-empty" class="text-sm text-slate-500 py-2">По этому фильтру заявок нет.</p>
+
         <div class="flex items-center gap-3 mt-3 text-sm">
           <button id="page-prev" type="button"
                   class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
@@ -130,59 +132,98 @@
 
     <section id="detail" class="bg-white rounded-lg shadow p-4 self-start">
       <p id="detail-placeholder" class="text-sm text-slate-500">
-        Выберите заявку из списка, чтобы смотреть переписку и вложения.
+        Выберите заявку слева: здесь переписка, вложения и действия.
       </p>
 
-      <div id="detail-body" class="hidden space-y-4">
-        <div>
-          <h2 id="detail-subject" class="text-lg font-semibold"></h2>
-          <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
+      <div id="detail-body" class="hidden">
+        <div class="flex flex-wrap gap-1 mb-4 border-b border-slate-200" role="tablist" aria-label="Разделы заявки">
+          <button id="detail-tab-ticket" type="button" class="detail-tab" data-detail-tab="ticket" role="tab"
+                  aria-controls="detail-panel-ticket" aria-selected="true">Заявка</button>
+          <button id="detail-tab-applicant" type="button" class="detail-tab" data-detail-tab="applicant" role="tab"
+                  aria-controls="detail-panel-applicant" aria-selected="false">Заявитель</button>
+          <button id="detail-tab-assignee" type="button" class="detail-tab" data-detail-tab="assignee" role="tab"
+                  aria-controls="detail-panel-assignee" aria-selected="false">Исполнитель</button>
+          <button id="detail-tab-history" type="button" class="detail-tab" data-detail-tab="history" role="tab"
+                  aria-controls="detail-panel-history" aria-selected="false">История</button>
         </div>
 
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Описание</h3>
-          <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1"></p>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">История</h3>
-          <ul id="detail-logs" class="text-xs text-slate-500 mt-1 space-y-1"></ul>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
-          <ul id="detail-messages" class="mt-1 space-y-2"></ul>
-          <p id="messages-empty" class="text-sm text-slate-500 mt-1">Сообщений пока нет.</p>
-        </div>
-
-        <div>
-          <h3 class="text-sm font-semibold text-slate-700">Вложения</h3>
-          <ul id="detail-attachments" class="mt-1 space-y-1 text-sm"></ul>
-          <p id="attachments-empty" class="text-sm text-slate-500 mt-1">Файлов нет.</p>
-        </div>
-
-        <form id="reply-form" class="space-y-2">
-          <label class="block text-sm">
-            <span class="text-slate-600">Дополнить заявку</span>
-            <textarea id="reply-body" rows="3" maxlength="10000" required
-                      class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
-                      placeholder="Что изменилось или нужно добавить"></textarea>
-          </label>
-          <div class="flex items-center gap-3">
-            <button type="submit" id="reply-submit"
-                    class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
-              Отправить сообщение
-            </button>
-            <span id="reply-status" class="text-sm text-slate-600"></span>
+        <div id="detail-panel-ticket" data-detail-panel="ticket" role="tabpanel" aria-labelledby="detail-tab-ticket" class="space-y-4">
+          <div>
+            <h2 id="detail-subject" class="text-lg font-semibold"></h2>
+            <dl id="detail-meta" class="text-sm text-slate-600 mt-1 grid gap-1"></dl>
           </div>
-        </form>
+
+          <div id="description-card" class="rounded-lg border border-blue-200 border-l-4 border-l-blue-600 bg-blue-50 p-4">
+            <h3 class="text-sm font-semibold text-blue-900">Описание</h3>
+            <p id="detail-description" class="text-sm whitespace-pre-wrap mt-1 text-slate-800"></p>
+          </div>
+
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-slate-700">Переписка</h3>
+              <span id="messages-count"
+                    class="hidden text-xs px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600"></span>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 mt-1">
+              <ul id="detail-messages" class="space-y-3"></ul>
+              <p id="messages-empty" class="text-sm text-slate-500">Сообщений пока нет.</p>
+            </div>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-semibold text-slate-700">Вложения</h3>
+            <ul id="detail-attachments" class="mt-1 space-y-1 text-sm"></ul>
+            <p id="attachments-empty" class="text-sm text-slate-500 mt-1">Файлов нет.</p>
+          </div>
+
+          <form id="reply-form" class="space-y-2">
+            <label class="block text-sm">
+              <span class="text-slate-600">Сообщение по заявке</span>
+              <textarea id="reply-body" rows="3" maxlength="10000"
+                        class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+                        placeholder="Что изменилось или нужно добавить"></textarea>
+            </label>
+            <p id="reply-hint" class="text-xs text-slate-500"></p>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="reply-submit" type="submit"
+                      class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+                Отправить сообщение
+              </button>
+              <button id="reload" type="button"
+                      class="px-3 py-1.5 rounded bg-slate-700 text-white hover:bg-slate-800 disabled:opacity-50">
+                Обновить заявку
+              </button>
+            </div>
+            <p id="actions-hint" class="text-xs text-slate-500"></p>
+          </form>
+        </div>
+
+        <div id="detail-panel-applicant" data-detail-panel="applicant" role="tabpanel" aria-labelledby="detail-tab-applicant" class="hidden">
+          <div id="applicant-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <dl id="applicant-details" class="text-sm grid gap-1"></dl>
+          </div>
+        </div>
+
+        <div id="detail-panel-assignee" data-detail-panel="assignee" role="tabpanel" aria-labelledby="detail-tab-assignee" class="hidden">
+          <div id="assignee-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <dl id="assignee-current" class="text-sm grid gap-1"></dl>
+            <p id="assign-hint" class="text-xs text-slate-500 mt-4 pt-4 border-t border-slate-200"></p>
+          </div>
+        </div>
+
+        <div id="detail-panel-history" data-detail-panel="history" role="tabpanel" aria-labelledby="detail-tab-history" class="hidden">
+          <div id="history-card" class="rounded border border-slate-200 bg-slate-50 p-4">
+            <ul id="detail-logs" class="text-xs text-slate-600 space-y-1"></ul>
+            <p id="history-empty" class="text-sm text-slate-500 mt-1">Событий пока нет.</p>
+          </div>
+        </div>
       </div>
     </section>
   </div>
 </main>
 
-<footer class="max-w-6xl mx-auto px-4 pb-8 text-xs text-slate-500">
-  Обновление переписки выполняется автоматически каждые 5 секунд, пока заявка в работе.
+<footer class="max-w-7xl mx-auto px-4 pb-8 text-xs text-slate-500">
+  Открытая заявка обновляется автоматически каждые 5 секунд; закрытая — только по кнопке «Обновить».
 </footer>
 
 <script src="/assets/api.js"></script>
