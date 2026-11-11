@@ -19,6 +19,7 @@ from app.infrastructure.db.models.enums import (
 )
 from app.infrastructure.db.models.log import TicketLog
 from app.infrastructure.db.models.message import TicketMessage
+from app.infrastructure.db.models.phonebook_node import PhonebookNode
 from app.infrastructure.db.models.ticket import Ticket
 from app.infrastructure.db.models.user import User
 
@@ -26,6 +27,7 @@ __all__ = [
     "ADConfiguration",
     "Category",
     "Employee",
+    "PhonebookNode",
     "SMTPConfiguration",
     "SMTPEncryption",
     "Ticket",
