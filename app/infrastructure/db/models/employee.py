@@ -33,7 +33,10 @@ class Employee(UUIDPrimaryKeyMixin, Base):
         String(100), nullable=False, default="", server_default=""
     )
     department: Mapped[str | None] = mapped_column(String(255))
+    position: Mapped[str | None] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(50))
+    mobile_phone: Mapped[str | None] = mapped_column(String(50))
+    note: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -33,7 +33,17 @@ from app.services.settings import load_ldap_data
 
 logger = get_logger(__name__)
 
-_TRACKED_FIELDS = ("email", "first_name", "last_name", "department", "phone", "is_active")
+_TRACKED_FIELDS = (
+    "email",
+    "first_name",
+    "last_name",
+    "department",
+    "position",
+    "phone",
+    "mobile_phone",
+    "note",
+    "is_active",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +227,10 @@ class EmployeeSyncService:
             first_name=user.first_name,
             last_name=user.last_name,
             department=user.department,
+            position=user.position,
             phone=user.phone,
+            mobile_phone=user.mobile_phone,
+            note=user.note,
             is_active=user.is_active,
             last_synced_at=synced_at,
         )

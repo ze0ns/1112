@@ -883,7 +883,10 @@ class TestAdminEmployees:
             "display_name",
             "email",
             "department",
+            "position",
             "phone",
+            "mobile_phone",
+            "note",
             "is_active",
             "last_synced_at",
             "manual_fields",
@@ -904,15 +907,30 @@ class TestAdminEmployees:
         response = await client.patch(
             f"/api/admin/employees/{person.id}",
             headers=bearer(as_staff(admin)),
-            json={"phone": "3081", "department": "ИТ/Сервис"},
+            json={
+                "phone": "3081",
+                "department": "ИТ/Сервис",
+                "position": "Инженер",
+                "mobile_phone": "+7 (922) 000-00-00",
+                "note": "на удалёнке",
+            },
         )
 
         assert response.status_code == 200
         payload = response.json()
         assert payload["phone"] == "3081"
         assert payload["department"] == "ИТ/Сервис"
+        assert payload["position"] == "Инженер"
+        assert payload["mobile_phone"] == "+7 (922) 000-00-00"
+        assert payload["note"] == "на удалёнке"
         assert payload["email"] == "petrov@corp.local"
-        assert payload["manual_fields"] == ["department", "phone"]
+        assert payload["manual_fields"] == [
+            "department",
+            "mobile_phone",
+            "note",
+            "phone",
+            "position",
+        ]
         stored = await session.get(Employee, person.id)
         assert stored is not None and stored.phone == "3081"
 

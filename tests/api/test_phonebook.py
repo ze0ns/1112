@@ -59,6 +59,9 @@ class TestPhonebookContract:
         assert item["phone"] == "+7 (495) 123-45-67"
         assert item["department"] == "ИТ"
         assert item["email"] == "petrov@corp.local"
+        assert item["position"] is None
+        assert item["mobile_phone"] is None
+        assert item["note"] is None
         # Служебные поля админского справочника наружу не уходят.
         assert "is_active" not in item
         assert "last_synced_at" not in item

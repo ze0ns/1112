@@ -367,8 +367,8 @@ class TestEmployeeSync:
             username="unchanged", email="u@corp.local", first_name="У", last_name="Н"
         )
         directory.users = [
-            ldap_user(username="ivanov"),
-            ldap_user(username="petrov", department="Цех №2", phone=None),
+            ldap_user(username="ivanov", position="Бухгалтер"),
+            ldap_user(username="petrov", department="Цех №2", position="Мастер", phone=None),
             ldap_user(
                 username="unchanged",
                 email="u@corp.local",
@@ -387,6 +387,7 @@ class TestEmployeeSync:
         assert result.total == 3
         assert commits["count"] == 1
         assert existing.department == "Цех №2"
+        assert existing.position == "Мастер"
         assert existing.last_synced_at is not None
 
     async def test_manual_fields_are_not_overwritten_by_ad(

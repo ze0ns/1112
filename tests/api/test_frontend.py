@@ -293,16 +293,27 @@ class TestWorkspacePages:
             "employee-form",
             "employee-last-name",
             "employee-first-name",
+            "employee-position",
             "employee-department",
             "employee-phone",
+            "employee-mobile-phone",
             "employee-email",
+            "employee-note",
             "employee-reset",
+            "print",
         ):
             assert f'id="{element_id}"' in page, element_id
 
         assert 'Api.get("/workspace/phonebook/tree")' in script
         assert "function treeNode(node, depth)" in script
         assert "function selectDepartment(path)" in script
+        assert "function groupByDepartment(items)" in script
+        assert "function section(department, people)" in script
+        assert "person.position" in script
+        assert "person.mobile_phone" in script
+        assert "person.note" in script
+        assert "window.print()" in script
+        assert "sticky top-0" in page
         # Клик по родителю фильтрует поддерево, а не только сам отдел.
         assert "state.department = path;" in script
         assert '"/admin/employees/" + encodeURIComponent(person.id)' in script

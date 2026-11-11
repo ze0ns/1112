@@ -47,7 +47,10 @@ class EmployeeRead(EmployeeShort):
 
     email: str | None = None
     department: str | None = None
+    position: str | None = None
     phone: str | None = None
+    mobile_phone: str | None = None
+    note: str | None = None
     is_active: bool
     last_synced_at: datetime | None = None
     #: Поля, которые синхронизация с AD больше не перезаписывает.
@@ -75,7 +78,10 @@ class EmployeeUpdate(BaseModel):
     last_name: str | None = Field(default=None, max_length=100)
     email: str | None = Field(default=None, max_length=255)
     department: str | None = Field(default=None, max_length=255)
+    position: str | None = Field(default=None, max_length=150)
     phone: str | None = Field(default=None, max_length=50)
+    mobile_phone: str | None = Field(default=None, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -94,7 +100,7 @@ class EmployeeUpdate(BaseModel):
             return None
         return normalize_email(value)
 
-    @field_validator("department", "phone")
+    @field_validator("department", "position", "phone", "mobile_phone", "note")
     @classmethod
     def _blank_to_none(cls, value: str | None) -> str | None:
         if value is None:
@@ -113,7 +119,10 @@ class PhonebookEntry(EmployeeShort):
 
     email: str | None = None
     department: str | None = None
+    position: str | None = None
     phone: str | None = None
+    mobile_phone: str | None = None
+    note: str | None = None
 
 
 class DepartmentNode(BaseModel):

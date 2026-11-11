@@ -66,7 +66,10 @@ class EmployeeRepository:
                     Employee.first_name.ilike(pattern),
                     Employee.last_name.ilike(pattern),
                     Employee.department.ilike(pattern),
+                    Employee.position.ilike(pattern),
                     Employee.email.ilike(pattern),
+                    Employee.phone.ilike(pattern),
+                    Employee.mobile_phone.ilike(pattern),
                 )
             )
 
@@ -105,13 +108,21 @@ class EmployeeRepository:
                 Employee.first_name.ilike(pattern),
                 Employee.last_name.ilike(pattern),
                 Employee.department.ilike(pattern),
+                Employee.position.ilike(pattern),
                 Employee.email.ilike(pattern),
                 Employee.phone.ilike(pattern),
+                Employee.mobile_phone.ilike(pattern),
+                Employee.note.ilike(pattern),
             ]
             digits = phone_digits(q)
             if digits:
                 matches.append(
                     func.regexp_replace(Employee.phone, r"\D", "", "g").like(
+                        f"%{digits}%"
+                    )
+                )
+                matches.append(
+                    func.regexp_replace(Employee.mobile_phone, r"\D", "", "g").like(
                         f"%{digits}%"
                     )
                 )

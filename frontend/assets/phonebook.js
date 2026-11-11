@@ -307,8 +307,8 @@ var Phonebook = (function () {
   function render(page) {
     var list = el("results");
     clear(list);
-    page.items.forEach(function (person) {
-      list.appendChild(card(person));
+    groupByDepartment(page.items).forEach(function (group) {
+      list.appendChild(section(group.department, group.people));
     });
 
     show(el("empty"), page.items.length === 0);
@@ -322,39 +322,76 @@ var Phonebook = (function () {
     el("next").disabled = page.page >= pages;
   }
 
-  function card(person) {
-    var item = tag("li", "rounded-lg border border-slate-200 bg-white p-3 flex flex-col gap-2");
+  function groupByDepartment(items) {
+    var groups = {};
+    var order = [];
+    items.forEach(function (person) {
+      var key = person.department || "Без отдела";
+      if (!groups[key]) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(person);
+    });
+    order.sort(function (left, right) {
+      if (left === "Без отдела") {
+        return 1;
+      }
+      if (right === "Без отдела") {
+        return -1;
+      }
+      return left.localeCompare(right, "ru");
+    });
+    return order.map(function (key) {
+      return { department: key, people: groups[key] };
+    });
+  }
 
-    var head = tag("div", "flex items-start gap-2");
+  function section(department, people) {
+    var block = tag("section", "phonebook-section");
+    var head = tag("div", "flex items-baseline justify-between gap-3 border-b border-slate-200 pb-1");
+    head.appendChild(tag("h2", "font-semibold text-slate-800", department));
+    head.appendChild(tag("span", "shrink-0 text-xs text-slate-400", String(people.length)));
+    block.appendChild(head);
+
+    var list = tag("ul", "mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3");
+    people.forEach(function (person) {
+      list.appendChild(card(person));
+    });
+    block.appendChild(list);
+    return block;
+  }
+
+  function card(person) {
+    var item = tag(
+      "li",
+      "phonebook-card rounded-lg border border-slate-200 bg-white p-3 flex flex-col gap-2"
+    );
+
+    var head = tag("div", "flex items-start gap-3");
     head.appendChild(tag(
       "span",
-      "shrink-0 w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold",
+      "shrink-0 w-10 h-10 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-semibold",
       initials(person.display_name)
     ));
     var who = tag("div", "min-w-0");
     who.appendChild(tag("p", "font-medium truncate", person.display_name));
     who.appendChild(tag("p", "text-xs text-slate-500 truncate",
-      person.department || "Отдел не указан"));
+      person.position || "Должность не указана"));
     head.appendChild(who);
     item.appendChild(head);
 
+    var phones = tag("div", "space-y-1");
     if (person.phone) {
-      var phoneRow = tag("div", "flex items-center gap-2 min-w-0");
-      var phone = tag("a", "text-lg font-semibold text-blue-700 hover:underline truncate", person.phone);
-      phone.href = telHref(person.phone);
-      phoneRow.appendChild(phone);
-      var copy = tag("button",
-        "shrink-0 text-xs px-2 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-50",
-        "Копировать");
-      copy.type = "button";
-      copy.addEventListener("click", function () {
-        copyText(person.phone, "Телефон");
-      });
-      phoneRow.appendChild(copy);
-      item.appendChild(phoneRow);
-    } else {
-      item.appendChild(tag("p", "text-sm text-slate-400", "Телефон не указан"));
+      phones.appendChild(phoneLine("Добавочный", person.phone, true));
     }
+    if (person.mobile_phone) {
+      phones.appendChild(phoneLine("Мобильный", person.mobile_phone, false));
+    }
+    if (!phones.firstChild) {
+      phones.appendChild(tag("p", "text-sm text-slate-400", "Телефон не указан"));
+    }
+    item.appendChild(phones);
 
     var contacts = tag("div", "text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-1");
     if (person.email) {
@@ -372,8 +409,12 @@ var Phonebook = (function () {
       item.appendChild(contacts);
     }
 
+    if (person.note) {
+      item.appendChild(tag("p", "text-xs text-amber-800 bg-amber-50 rounded px-2 py-1", person.note));
+    }
+
     if (isAdmin()) {
-      var actions = tag("div", "mt-auto pt-2 border-t border-slate-100");
+      var actions = tag("div", "mt-auto pt-2 border-t border-slate-100 no-print");
       var edit = tag("button",
         "text-xs px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50",
         "Изменить карточку");
@@ -387,6 +428,28 @@ var Phonebook = (function () {
     return item;
   }
 
+  function phoneLine(label, value, primary) {
+    var row = tag("div", "flex items-center gap-2 min-w-0");
+    row.appendChild(tag("span", "shrink-0 text-[11px] uppercase tracking-wide text-slate-400 w-20",
+      label));
+    var phone = tag(
+      "a",
+      (primary ? "text-base" : "text-sm") + " font-semibold text-blue-700 hover:underline truncate",
+      value
+    );
+    phone.href = telHref(value);
+    row.appendChild(phone);
+    var copy = tag("button",
+      "shrink-0 text-[11px] px-1.5 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-50 no-print",
+      "Копировать");
+    copy.type = "button";
+    copy.addEventListener("click", function () {
+      copyText(value, label);
+    });
+    row.appendChild(copy);
+    return row;
+  }
+
   /* -- карточка сотрудника (только администратор) -------------------------- */
   function openEmployeeDialog(person) {
     if (!isAdmin()) {
@@ -397,9 +460,12 @@ var Phonebook = (function () {
     el("employee-dialog-title").textContent = "Карточка: " + person.display_name;
     el("employee-last-name").value = person.last_name || "";
     el("employee-first-name").value = person.first_name || "";
+    el("employee-position").value = person.position || "";
     el("employee-department").value = person.department || "";
     el("employee-phone").value = person.phone || "";
+    el("employee-mobile-phone").value = person.mobile_phone || "";
     el("employee-email").value = person.email || "";
+    el("employee-note").value = person.note || "";
     el("employee-form-error").textContent = "";
     var dialog = el("employee-dialog");
     if (typeof dialog.showModal === "function") {
@@ -424,9 +490,12 @@ var Phonebook = (function () {
     return {
       last_name: el("employee-last-name").value.trim(),
       first_name: el("employee-first-name").value.trim(),
+      position: el("employee-position").value.trim(),
       department: el("employee-department").value.trim(),
       phone: el("employee-phone").value.trim(),
-      email: el("employee-email").value.trim()
+      mobile_phone: el("employee-mobile-phone").value.trim(),
+      email: el("employee-email").value.trim(),
+      note: el("employee-note").value.trim()
     };
   }
 
@@ -643,6 +712,9 @@ var Phonebook = (function () {
     el("logout").addEventListener("click", function () {
       Api.clearToken();
       window.location.assign("/workspace/login");
+    });
+    el("print").addEventListener("click", function () {
+      window.print();
     });
 
     el("employee-form").addEventListener("submit", submitEmployee);

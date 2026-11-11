@@ -6,9 +6,20 @@
 <title>Helpdesk — телефонный справочник</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="icon" href="data:,">
+<style>
+  @media print {
+    .no-print { display: none !important; }
+    body { background: #fff !important; }
+    main { max-width: none !important; padding: 0 !important; }
+    #phonebook-panel { box-shadow: none !important; padding: 0 !important; }
+    .phonebook-section { break-inside: avoid; }
+    .phonebook-card { break-inside: avoid; border-color: #cbd5e1 !important; }
+    a { color: inherit !important; text-decoration: none !important; }
+  }
+</style>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900" data-workspace-page="phonebook" data-token-key="helpdesk_staff_token">
-<header class="bg-slate-900 text-slate-50">
+<header class="bg-slate-900 text-slate-50 no-print">
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-lg font-semibold">Helpdesk</h1>
     <p class="text-sm text-slate-300">Телефонный справочник</p>
@@ -17,23 +28,24 @@
       <span id="role" class="text-xs px-2 py-0.5 rounded-full bg-slate-700"></span>
       <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace">К заявкам</a>
       <a id="admin-link" class="hidden px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/config">Настройки</a>
+      <button id="print" type="button" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Печать</button>
       <button id="logout" type="button" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Выйти</button>
     </div>
   </div>
 </header>
 
 <main class="max-w-7xl mx-auto px-4 py-6 space-y-4">
-  <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
+  <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4 no-print">
     <h2 class="font-semibold text-amber-900">Нужен локальный вход ИТ-отдела</h2>
     <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
     <a class="inline-block mt-3 px-3 py-1.5 rounded bg-amber-700 text-white"
        href="/workspace/login">Войти как инженер</a>
   </div>
 
-  <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
+  <p id="notice" role="status" aria-live="polite" class="hidden text-sm no-print"></p>
 
   <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-    <aside id="tree-panel" class="hidden bg-white rounded-lg shadow p-4 self-start">
+    <aside id="tree-panel" class="hidden bg-white rounded-lg shadow p-4 self-start no-print">
       <div class="flex items-center justify-between gap-2">
         <h2 class="font-semibold text-sm">Отделы</h2>
         <button id="tree-reset" type="button"
@@ -49,34 +61,37 @@
     </aside>
 
     <section id="phonebook-panel" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
-      <form id="phonebook-filters" class="flex flex-wrap items-end gap-3" role="search">
-        <label class="text-sm flex-1 min-w-[16rem]">
-          <span class="text-slate-600">Поиск</span>
-          <input id="search" type="search" autocomplete="off" maxlength="100" autofocus
-                 class="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-                 placeholder="Фамилия, телефон, отдел или e-mail">
-        </label>
-        <!-- Отдел выбирается в дереве; скрытое поле хранит путь для формы и ссылки. -->
-        <input id="department" type="hidden" value="">
-        <button id="reset" type="button"
-                class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
-          Сбросить
-        </button>
-      </form>
+      <!-- Панель поиска закреплена: в длинном справочнике фильтр всегда под рукой. -->
+      <div class="sticky top-0 z-20 -mx-4 px-4 pt-1 pb-3 bg-white/95 backdrop-blur border-b border-slate-100 no-print">
+        <form id="phonebook-filters" class="flex flex-wrap items-end gap-3" role="search">
+          <label class="text-sm flex-1 min-w-[16rem]">
+            <span class="text-slate-600">Поиск</span>
+            <input id="search" type="search" autocomplete="off" maxlength="100" autofocus
+                   class="mt-1 w-full rounded border border-slate-300 px-3 py-2"
+                   placeholder="Фамилия, должность, телефон, отдел или e-mail">
+          </label>
+          <!-- Отдел выбирается в дереве; скрытое поле хранит путь для формы и ссылки. -->
+          <input id="department" type="hidden" value="">
+          <button id="reset" type="button"
+                  class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
+            Сбросить
+          </button>
+        </form>
 
-      <div class="flex flex-wrap items-center gap-3 text-sm text-slate-600 border-t border-slate-100 pt-3">
-        <span id="summary" role="status" aria-live="polite"></span>
-        <span id="loading" class="hidden text-slate-400">Загрузка…</span>
-        <div class="ml-auto flex items-center gap-2">
-          <button id="prev" type="button"
-                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
-          <span id="page-info" class="text-slate-600"></span>
-          <button id="next" type="button"
-                  class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+        <div class="flex flex-wrap items-center gap-3 text-sm text-slate-600 pt-2">
+          <span id="summary" role="status" aria-live="polite"></span>
+          <span id="loading" class="hidden text-slate-400">Загрузка…</span>
+          <div class="ml-auto flex items-center gap-2">
+            <button id="prev" type="button"
+                    class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
+            <span id="page-info" class="text-slate-600"></span>
+            <button id="next" type="button"
+                    class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+          </div>
         </div>
       </div>
 
-      <ul id="results" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"></ul>
+      <div id="results" class="space-y-6"></div>
 
       <p id="empty" class="hidden text-sm text-slate-500 py-6 text-center">
         Никого не нашли. Измените запрос, отдел или сбросьте фильтры.
@@ -84,9 +99,9 @@
     </section>
   </div>
 
-  <p class="text-xs text-slate-500">
+  <p class="text-xs text-slate-500 no-print">
     Справочник обновляется синхронизацией с Active Directory. Показаны только
-    активные сотрудники; телефон открывается в телефонии по ссылке <code>tel:</code>.
+    активные сотрудники; телефоны открываются в телефонии по ссылке <code>tel:</code>.
     Отделы в дереве построены по путям каталога с разделителем «/».
   </p>
 </main>
@@ -118,6 +133,13 @@
     </div>
 
     <label class="block text-sm">
+      <span class="text-slate-600">Должность</span>
+      <input id="employee-position" maxlength="150"
+             class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+             placeholder="Директор, инженер, секретарь">
+    </label>
+
+    <label class="block text-sm">
       <span class="text-slate-600">Отдел (путь через «/»)</span>
       <input id="employee-department" maxlength="255" list="department-options"
              class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
@@ -127,17 +149,31 @@
 
     <div class="grid gap-3 sm:grid-cols-2">
       <label class="block text-sm">
-        <span class="text-slate-600">Телефон</span>
+        <span class="text-slate-600">Добавочный / телефон</span>
         <input id="employee-phone" maxlength="50" inputmode="tel"
                class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
-               placeholder="+7 (495) 123-45-67 или 3081">
+               placeholder="3081 или +7 (495) 123-45-67">
       </label>
       <label class="block text-sm">
-        <span class="text-slate-600">E-mail</span>
-        <input id="employee-email" type="email" maxlength="255"
-               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+        <span class="text-slate-600">Мобильный</span>
+        <input id="employee-mobile-phone" maxlength="50" inputmode="tel"
+               class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+               placeholder="+7 (922) 320 11 10">
       </label>
     </div>
+
+    <label class="block text-sm">
+      <span class="text-slate-600">E-mail</span>
+      <input id="employee-email" type="email" maxlength="255"
+             class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+    </label>
+
+    <label class="block text-sm">
+      <span class="text-slate-600">Заметка</span>
+      <textarea id="employee-note" maxlength="500" rows="2"
+                class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
+                placeholder="В отпуске до 12.11"></textarea>
+    </label>
 
     <p id="employee-form-error" class="text-sm text-red-700"></p>
 

@@ -258,6 +258,9 @@ class TestAttributeMapping:
                             "mail": "s@corp.local",
                             "givenname": "Пётр",
                             "sn": "Смирнов",
+                            "title": "Директор",
+                            "mobile": "+7 (922) 320 11 10",
+                            "info": "в отпуске до 12.11",
                             "useraccountcontrol": "512",
                         },
                     }
@@ -268,6 +271,9 @@ class TestAttributeMapping:
         assert user.username == "smirnov"
         assert user.email == "s@corp.local"
         assert user.first_name == "Пётр" and user.last_name == "Смирнов"
+        assert user.position == "Директор"
+        assert user.mobile_phone == "+7 (922) 320 11 10"
+        assert user.note == "в отпуске до 12.11"
         assert user.is_active is True
 
     def test_bytes_are_decoded(self, install, config: LDAPConfigData) -> None:
@@ -281,6 +287,7 @@ class TestAttributeMapping:
         user = LDAPClient(config).fetch_all()[0]
         assert user.first_name == "" and user.last_name == ""
         assert user.email is None and user.department is None and user.phone is None
+        assert user.position is None and user.mobile_phone is None and user.note is None
         assert user.is_active is True
 
     @pytest.mark.parametrize(
