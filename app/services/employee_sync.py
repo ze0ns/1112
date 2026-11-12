@@ -8,6 +8,10 @@
 * отсутствующих в AD **не удаляем и не деактивируем**: они могли просто попасть
   вне зоны Base DN/фильтра, а тикеты на них ссылаются через ``FK RESTRICT``;
 * ``is_active`` меняется только по флагу ``ACCOUNTDISABLE`` из самого AD;
+* размещение в дереве справочника: сотрудник попадает в узел по пути
+  своего отдела (``ensure_path`` создаёт недостающие узлы). Если
+  администратор закрепил размещение (``node_id`` в ``manual_fields``),
+  синхронизация его не трогает;
 * один ``commit`` на успешную синхронизацию, частичных записей при ошибке не
   остаётся.
 """
@@ -24,10 +28,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import Conflict, NotFound
 from app.core.logging import get_logger
-from app.infrastructure.db.models import Employee
+from app.infrastructure.db.models import Employee, PhonebookNode
 from app.infrastructure.ldap.client import LDAPClient, LDAPConfigData, LDAPUser
 from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
+from app.infrastructure.repositories.phonebook_nodes import (
+    PhonebookNodeRepository,
+    normalize_path,
+)
 from app.schemas.employee import EmployeeUpdate
 from app.services.settings import load_ldap_data
 
@@ -160,19 +168,36 @@ class EmployeeSyncService:
         seen: set[str] = set()
         counts: dict[str, int] = {"created": 0, "updated": 0, "unchanged": 0, "deactivated": 0}
 
+        nodes = PhonebookNodeRepository(self._session)
+        # Филиал для AD-отделов нужен один на весь проход; цепочки узлов
+        # кешируются по строке отдела, чтобы не ходить в БД на каждого
+        # сотрудника (в филиале десятки человек одного отдела).
+        root = await nodes.ensure_root_branch()
+        chains: dict[str, dict[str, PhonebookNode]] = {}
+
         for user in found:
             seen.add(user.username)
             existing = known.get(user.username)
             if existing is None:
-                await self._employees.add(self._new_employee(user, now))
+                node = await self._node_for(user.department, root, nodes, chains)
+                await self._employees.add(self._new_employee(user, now, node))
                 counts["created"] += 1
                 continue
 
             # Снимать «был активен» нужно ДО применения: _apply уже мог
             # выставить is_active=False по флагу AD.
+            old_department = existing.department
             was_active = existing.is_active
             changed = self._apply(existing, user)
             existing.last_synced_at = now
+            if "node_id" in (existing.manual_fields or []):
+                # Администратор перенёс карточку руками: каталог про это не знает.
+                pass
+            else:
+                moved = await self._place(
+                    existing, old_department, root, nodes, chains
+                )
+                changed = changed or moved
             if changed:
                 counts["updated"] += 1
                 if was_active and not existing.is_active:
@@ -219,8 +244,74 @@ class EmployeeSyncService:
     async def _connection_data(self) -> LDAPConfigData:
         return await load_ldap_data(self._configs)
 
+    async def _chain_for(
+        self,
+        department: str,
+        root: PhonebookNode,
+        nodes: PhonebookNodeRepository,
+        chains: dict[str, dict[str, PhonebookNode]],
+    ) -> dict[str, PhonebookNode]:
+        """Цепочка узлов отдела; кеш — по сырой строке AD на один проход.
+
+        Разные написания («Отдел / Кадры» и «Отдел/Кадры») сводятся
+        ``ensure_path`` к одним и тем же узлам, а повторные сотрудники того же
+        отдела не ходят в БД.
+        """
+        chain = chains.get(department)
+        if chain is None:
+            chain = await nodes.ensure_path(department, root)
+            chains[department] = chain
+        return chain
+
+    async def _node_for(
+        self,
+        department: str | None,
+        root: PhonebookNode,
+        nodes: PhonebookNodeRepository,
+        chains: dict[str, dict[str, PhonebookNode]],
+    ) -> PhonebookNode | None:
+        """Узел для отдела новой карточки; недостающая цепочка создаётся."""
+        if not department:
+            return None
+        chain = await self._chain_for(department, root, nodes, chains)
+        return chain.get("/".join(normalize_path(department)))
+
+    async def _place(
+        self,
+        employee: Employee,
+        old_department: str | None,
+        root: PhonebookNode,
+        nodes: PhonebookNodeRepository,
+        chains: dict[str, dict[str, PhonebookNode]],
+    ) -> bool:
+        """Перенести сотрудника в узел его отдела. Вернуть факт переноса.
+
+        ``ensure_path`` ходит в БД, поэтому при неизменившемся отделе и
+        непустом ``node_id`` расстановка прошлого прохода считается
+        действительной: узел ищется по ``ad_path``, который админские правки
+        не меняют. Исчезнувший узел (админ удалил, FK обнулил) пересчитывается.
+        """
+        if not employee.department:
+            if employee.node_id is not None:
+                employee.node_id = None
+                return True
+            return False
+        if old_department == employee.department and employee.node_id is not None:
+            return False
+
+        chain = await self._chain_for(employee.department, root, nodes, chains)
+        node = chain.get("/".join(normalize_path(employee.department)))
+        if node is None:
+            return False  # пустые сегменты отдела не порождают узлов
+        if employee.node_id != node.id:
+            employee.node_id = node.id
+            return True
+        return False
+
     @staticmethod
-    def _new_employee(user: LDAPUser, synced_at: datetime) -> Employee:
+    def _new_employee(
+        user: LDAPUser, synced_at: datetime, node: PhonebookNode | None
+    ) -> Employee:
         return Employee(
             username=user.username,
             email=user.email,
@@ -232,6 +323,7 @@ class EmployeeSyncService:
             mobile_phone=user.mobile_phone,
             note=user.note,
             is_active=user.is_active,
+            node_id=node.id if node is not None else None,
             last_synced_at=synced_at,
         )
 

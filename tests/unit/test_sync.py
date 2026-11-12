@@ -23,6 +23,7 @@ from app.core.exceptions import IntegrationError
 from app.infrastructure.db.models import (
     ADConfiguration,
     Employee,
+    PhonebookNode,
     SMTPConfiguration,
     User,
 )
@@ -43,6 +44,7 @@ LDAP_TABLES = (
     "ticket_logs",
     "ticket_messages",
     "tickets",
+    "phonebook_nodes",
     "employees",
     "ad_configuration",
     "smtp_configuration",
@@ -559,6 +561,163 @@ class TestEmployeeSync:
         with pytest.raises(IntegrationError, match="не настроен"):
             await sync_service.sync_all()
         assert directory.clients_created == 0
+
+
+class TestNodeAssignment:
+    """Размещение карточек в дереве справочника по пути отдела."""
+
+    async def _nodes(self, session: AsyncSession) -> list[PhonebookNode]:
+        return list((await session.scalars(select(PhonebookNode))).all())
+
+    async def test_new_employees_are_placed_in_department_nodes(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+    ) -> None:
+        await ConfigRepository(session).upsert_ad(ad_values())
+        directory.users = [
+            ldap_user(username="a", department="Бухгалтерия"),
+            ldap_user(username="b", department="Управление/ОП «ПГС»"),
+        ]
+
+        await sync_service.sync_all()
+
+        nodes = await self._nodes(session)
+        by_path = {node.ad_path: node for node in nodes if node.ad_path}
+        root = next(node for node in nodes if node.parent_id is None)
+        # Филиал для AD-отделов ровно один, имя — из ensure_root_branch.
+        assert root.node_type == "branch" and root.ad_path is None
+        assert set(by_path) == {"Бухгалтерия", "Управление", "Управление/ОП «ПГС»"}
+        nested = by_path["Управление/ОП «ПГС»"]
+        assert nested.parent_id == by_path["Управление"].id
+        assert by_path["Управление"].parent_id == root.id
+        assert all(node.is_mapped for node in nodes if node.ad_path)
+
+        a = await session.scalar(select(Employee).where(Employee.username == "a"))
+        b = await session.scalar(select(Employee).where(Employee.username == "b"))
+        assert a.node_id == by_path["Бухгалтерия"].id
+        assert b.node_id == nested.id
+
+    async def test_department_change_moves_the_card(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        await ConfigRepository(session).upsert_ad(ad_values())
+        existing = await employee_factory(username="petrov", department="Цех")
+        directory.users = [ldap_user(username="petrov", department="Цех №2")]
+
+        await sync_service.sync_all()
+
+        nodes = {node.ad_path: node for node in await self._nodes(session)}
+        assert existing.node_id == nodes["Цех №2"].id
+        assert existing.department == "Цех №2"
+
+    async def test_manual_placement_is_never_touched_by_ad(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Админ перетащил карточку в другое место дерева — каталог молчит."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        existing = await employee_factory(username="petrov", department="Цех")
+        target = PhonebookNode(node_type="department", name="Приёмная")
+        session.add(target)
+        await session.flush()
+        existing.node_id = target.id
+        existing.manual_fields = ["node_id"]
+        directory.users = [ldap_user(username="petrov", department="Цех №2")]
+
+        await sync_service.sync_all()
+
+        assert existing.node_id == target.id
+        # Цепочка AD-отдела не создаётся лениво: в этом проходе она нужна
+        # только этой карточке, а её размещение закрепил администратор.
+        assert {node.ad_path for node in await self._nodes(session) if node.ad_path} == set()
+
+    async def test_same_department_is_resolved_once_per_pass(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+    ) -> None:
+        await ConfigRepository(session).upsert_ad(ad_values())
+        directory.users = [
+            # Двойные пробелы внутри сегмента: нормализация схлопывает их,
+            # узел должен быть один, а не по одному на написание.
+            ldap_user(username=f"user{i}", department="Отдел  Кадры")
+            for i in range(3)
+        ]
+
+        await sync_service.sync_all()
+
+        nodes = await self._nodes(session)
+        assert len(nodes) == 2  # филиал + один узел, дублей «Отдел Кадры» нет
+        placements = {
+            employee.node_id
+            for employee in (await session.scalars(select(Employee))).all()
+        }
+        assert len(placements) == 1
+
+    async def test_blank_department_means_no_node(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+    ) -> None:
+        await ConfigRepository(session).upsert_ad(ad_values())
+        directory.users = [ldap_user(username="ivanov", department=None)]
+
+        await sync_service.sync_all()
+
+        employee = await session.scalar(select(Employee))
+        assert employee.node_id is None
+        # Отделов нет — создаётся только пустой корневой филиал, узлов-отделов нет.
+        nodes = await self._nodes(session)
+        assert len(nodes) == 1 and nodes[0].node_type == "branch"
+
+    async def test_stale_node_is_cleared_when_ad_removes_department(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        await ConfigRepository(session).upsert_ad(ad_values())
+        node = PhonebookNode(node_type="department", name="Цех", ad_path="Цех")
+        session.add(node)
+        await session.flush()
+        existing = await employee_factory(username="petrov", department="Цех", node_id=node.id)
+        directory.users = [ldap_user(username="petrov", department=None)]
+
+        await sync_service.sync_all()
+
+        assert existing.department is None
+        assert existing.node_id is None
+
+    async def test_deleted_node_is_replaced_on_next_pass(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Админ удалил узел (FK обнулил карточки) — следующий проход
+        каталога восстанавливает цепочку и возвращает людей на место."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        existing = await employee_factory(username="petrov", department="Цех")
+        assert existing.node_id is None  # узла ещё не было: прошлый проход не дошёл
+
+        directory.users = [ldap_user(username="petrov", department="Цех")]
+        await sync_service.sync_all()
+
+        nodes = {node.ad_path: node for node in await self._nodes(session)}
+        assert existing.node_id == nodes["Цех"].id
 
 
 class TestSyncAndRecord:
