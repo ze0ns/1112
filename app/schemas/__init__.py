@@ -27,7 +27,15 @@ from app.schemas.employee import (
     PhonebookEntry,
 )
 from app.schemas.message import MessageCreate, MessageRead
-from app.schemas.phonebook import NO_DEPARTMENT_NAME, PublicEntry, PublicNode
+from app.schemas.phonebook import (
+    NO_DEPARTMENT_NAME,
+    AdminNodeRead,
+    EmployeeOrderRequest,
+    NodeCreate,
+    NodeUpdate,
+    PublicEntry,
+    PublicNode,
+)
 from app.schemas.ticket import (
     LogRead,
     TicketAssign,
@@ -53,6 +61,10 @@ __all__ = [
     "MeResponse",
     "MessageCreate",
     "NO_DEPARTMENT_NAME",
+    "NodeCreate",
+    "NodeUpdate",
+    "EmployeeOrderRequest",
+    "AdminNodeRead",
     "PublicEntry",
     "PublicNode",
     "MessageRead",

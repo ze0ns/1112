@@ -58,6 +58,9 @@ EXPECTED_API_PATHS = {
     "/api/admin/employees/{employee_id}",
     "/api/admin/employees/{employee_id}/reset-manual",
     "/api/admin/employees/sync",
+    "/api/admin/phonebook/nodes",
+    "/api/admin/phonebook/nodes/{node_id}",
+    "/api/admin/phonebook/nodes/{node_id}/employees/order",
 }
 
 

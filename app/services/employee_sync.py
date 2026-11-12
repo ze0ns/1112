@@ -118,6 +118,13 @@ class EmployeeSyncService:
         if not changes:
             raise Conflict("Нужно изменить хотя бы одно поле карточки")
 
+        if "node_id" in changes and changes["node_id"] is not None:
+            # Перенос в несуществующий узел молча оставил бы карточку «Без
+            # отдела»: проверяем раньше, чем менять любые поля.
+            node_repo = PhonebookNodeRepository(self._session)
+            if await node_repo.get(changes["node_id"]) is None:
+                raise NotFound("Узел справочника не найден")
+
         manual = set(employee.manual_fields or [])
         for field, value in changes.items():
             setattr(employee, field, value)

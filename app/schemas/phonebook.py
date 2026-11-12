@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import (
@@ -75,3 +76,79 @@ class PublicEntry(BaseModel):
     def display_name(self) -> str:
         """«Фамилия Имя», как принято в русских интерфейсах."""
         return " ".join(part for part in (self.last_name, self.first_name) if part)
+
+
+class NodeCreate(BaseModel):
+    """Создание узла структуры администратором.
+
+    Филиал всегда корень (``parent_id is None``), подразделение обязано
+    быть вложено в филиал или в другой отдел — это же правило держит
+    CHECK-ограничение в БД, но сервис проверяет раньше и понятнее.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    node_type: Literal["branch", "department"]
+    name: str = Field(min_length=1, max_length=255)
+    parent_id: UUID | None = None
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    site: str | None = Field(default=None, max_length=255)
+    address: str | None = Field(default=None, max_length=500)
+
+
+class NodeUpdate(BaseModel):
+    """Частичная правка узла: переименование, перенос, контакты, порядок.
+
+    ``node_type`` менять нельзя: перевод отдела в филиал менял бы форму
+    дерева целиком, а админ может создать филиал заново. ``ad_path``
+    тоже не редактируется — это ключ синхронизации, а не данные админа.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    parent_id: UUID | None = None
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    site: str | None = Field(default=None, max_length=255)
+    address: str | None = Field(default=None, max_length=500)
+    sort_order: int | None = None
+
+
+class AdminNodeRead(BaseModel):
+    """Узел структуры для панели администратора.
+
+    В отличие от ``PublicNode`` здесь плоская форма (без вложенных
+    ``children``): панель редактирует родителя отдельно, дереву она нужна
+    как список строк. Счётчики — прямые, без поддерева: решение о
+    переносе или удалении принимается по содержимому самого узла.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    parent_id: UUID | None
+    node_type: str
+    name: str
+    ad_path: str | None = None
+    sort_order: int
+    is_mapped: bool
+    phone: str | None = None
+    email: str | None = None
+    site: str | None = None
+    address: str | None = None
+    employees_count: int = 0
+    children_count: int = 0
+
+
+class EmployeeOrderRequest(BaseModel):
+    """Порядок сотрудников узла: идентификаторы в нужной последовательности.
+
+    Чужие идентификаторы (из другого узла) — ошибка запроса, а не тихий
+    частичный результат: админ должен увидеть, что порядок не сохранился.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    employee_ids: list[UUID] = Field(min_length=1)

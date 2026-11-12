@@ -54,6 +54,8 @@ class EmployeeRead(EmployeeShort):
     messenger: str | None = None
     is_active: bool
     last_synced_at: datetime | None = None
+    #: Узел справочника, куда помещена карточка; None — «Без отдела».
+    node_id: UUID | None = None
     #: Поля, которые синхронизация с AD больше не перезаписывает.
     manual_fields: list[str] = Field(default_factory=list)
 
@@ -84,6 +86,9 @@ class EmployeeUpdate(BaseModel):
     mobile_phone: str | None = Field(default=None, max_length=50)
     note: str | None = Field(default=None, max_length=500)
     messenger: str | None = Field(default=None, max_length=100)
+    #: Перенос карточки в узел справочника вручную: закрепляется за
+    #: карточкой (``manual_fields``), синхронизация размещения не трогает.
+    node_id: UUID | None = None
 
     @field_validator("first_name", "last_name")
     @classmethod

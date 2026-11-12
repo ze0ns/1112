@@ -102,6 +102,35 @@ class PhonebookNodeRepository:
             or 0
         )
 
+    async def all_ordered(self) -> list[PhonebookNode]:
+        """Плоский список узлов без сотрудников — для админ-списка.
+
+        ``all()`` тянет сотрудников selectinload-ом: для подсчётов он не
+        нужен, поэтому админский список читает их отдельными групповыми
+        запросами (``children_counts`` / ``employee_counts``).
+        """
+        stmt = select(PhonebookNode).order_by(PhonebookNode.sort_order, PhonebookNode.name)
+        return list((await self._session.scalars(stmt)).all())
+
+    async def children_counts(self) -> dict[UUID, int]:
+        """Число дочерних узлов у каждого родителя одним групповым запросом."""
+        rows = await self._session.execute(
+            select(PhonebookNode.parent_id, func.count()).group_by(PhonebookNode.parent_id)
+        )
+        return {parent_id: count for parent_id, count in rows.all() if parent_id is not None}
+
+    async def employee_counts(self) -> dict[UUID, int]:
+        """Число сотрудников (любых, включая отключённых) у каждого узла."""
+        rows = await self._session.execute(
+            select(Employee.node_id, func.count()).group_by(Employee.node_id)
+        )
+        return {node_id: count for node_id, count in rows.all() if node_id is not None}
+
+    async def hierarchy(self) -> list[tuple[UUID, UUID | None]]:
+        """Пары «узел — родитель» без гидрации объектов: для проверки циклов."""
+        rows = await self._session.execute(select(PhonebookNode.id, PhonebookNode.parent_id))
+        return [(id_, parent_id) for id_, parent_id in rows.all()]
+
     async def ensure_path(
         self, department: str, root_branch: PhonebookNode
     ) -> dict[str, PhonebookNode]:

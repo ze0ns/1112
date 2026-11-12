@@ -187,6 +187,11 @@ class TestContourIsolation:
             ("post", "/api/admin/config/smtp/test"),
             ("get", "/api/admin/employees"),
             ("post", "/api/admin/employees/sync"),
+            ("get", "/api/admin/phonebook/nodes"),
+            ("post", "/api/admin/phonebook/nodes"),
+            ("patch", "/api/admin/phonebook/nodes/{id}"),
+            ("delete", "/api/admin/phonebook/nodes/{id}"),
+            ("post", "/api/admin/phonebook/nodes/{id}/employees/order"),
         ],
     )
     async def test_anonymous_is_unauthorized(
@@ -209,6 +214,8 @@ class TestContourIsolation:
             ("get", "/api/admin/config/smtp"),
             ("get", "/api/admin/employees"),
             ("post", "/api/admin/employees/sync"),
+            ("get", "/api/admin/phonebook/nodes"),
+            ("post", "/api/admin/phonebook/nodes"),
         ],
     )
     async def test_engineer_is_forbidden_from_admin(
@@ -892,6 +899,7 @@ class TestAdminEmployees:
             "is_active",
             "last_synced_at",
             "manual_fields",
+            "node_id",
         }
 
     async def test_admin_can_edit_employee_card_and_pin_fields(
