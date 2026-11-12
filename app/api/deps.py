@@ -43,6 +43,7 @@ from app.services.categories import CategoryService
 from app.services.employee_sync import EmployeeSyncService
 from app.services.phonebook import PhonebookService
 from app.services.phonebook_admin import PhonebookAdminService
+from app.services.phonebook_feedback import PhonebookFeedbackService
 from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
 from app.services.tickets.messaging import TicketMessageService
@@ -161,6 +162,13 @@ def get_phonebook_admin(session: SessionDep) -> PhonebookAdminService:
     return PhonebookAdminService(session, PhonebookNodeRepository(session))
 
 
+def get_phonebook_feedback(
+    session: SessionDep, creation: TicketCreationDep
+) -> PhonebookFeedbackService:
+    """Создание заявки переиспользуется целиком: аудит, коммит, обработка сбоев."""
+    return PhonebookFeedbackService(session, creation)
+
+
 def get_employee_sync(session: SessionDep) -> EmployeeSyncService:
     return EmployeeSyncService(session, EmployeeRepository(session), ConfigRepository(session))
 
@@ -210,6 +218,7 @@ SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 EmployeeSyncDep = Annotated[EmployeeSyncService, Depends(get_employee_sync)]
 PhonebookDep = Annotated[PhonebookService, Depends(get_phonebook)]
 PhonebookAdminDep = Annotated[PhonebookAdminService, Depends(get_phonebook_admin)]
+PhonebookFeedbackDep = Annotated[PhonebookFeedbackService, Depends(get_phonebook_feedback)]
 TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
 TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]
 TicketMessagingDep = Annotated[TicketMessageService, Depends(get_ticket_messaging)]

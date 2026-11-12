@@ -19,6 +19,7 @@ from uuid import UUID
 from app.infrastructure.db.models import Employee, PhonebookNode
 from app.infrastructure.repositories.employees import (
     NO_DEPARTMENT_PATH,
+    SERVICE_ACCOUNT_PREFIX,
     EmployeeRepository,
 )
 from app.infrastructure.repositories.phonebook_nodes import PhonebookNodeRepository
@@ -122,7 +123,11 @@ class PhonebookService:
                 id=node.id,
                 name=node.name,
                 node_type=node.node_type,
-                count=sum(1 for e in node.employees if e.is_active),
+                count=sum(
+                    1
+                    for e in node.employees
+                    if e.is_active and not e.username.startswith(SERVICE_ACCOUNT_PREFIX)
+                ),
                 phone=node.phone,
                 email=node.email,
                 site=node.site,

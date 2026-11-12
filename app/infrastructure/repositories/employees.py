@@ -16,6 +16,10 @@ from app.infrastructure.repositories.search import ILIKE_ESCAPE, escape_ilike, l
 #: пустым, поэтому значение не конфликтует с данными каталога.
 NO_DEPARTMENT_PATH = "__none__"
 
+#: Служебные учётные записи создаются кодом (например, автор заявок обратной
+#: связи «svc-feedback») и не должны появляться в публичном справочнике.
+SERVICE_ACCOUNT_PREFIX = "svc-"
+
 
 def normalize_username(username: str) -> str:
     """``sAMAccountName`` is case-insensitive in AD: store and look it up lower.
@@ -218,6 +222,9 @@ class EmployeeRepository:
     async def _page_employees(
         self, conditions: list[Any], params: PageParams
     ) -> tuple[list[Employee], int]:
+        # Служебные учётки активны (создают заявки), но в справочнике им нечего
+        # показывать: там только живые люди с контактами.
+        conditions.append(~Employee.username.like(f"{SERVICE_ACCOUNT_PREFIX}%"))
         total = await self._session.scalar(
             select(func.count()).select_from(Employee).where(*conditions)
         )

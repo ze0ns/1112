@@ -10,12 +10,13 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, BackgroundTasks, Query
 
-from app.api.deps import PhonebookDep
+from app.api.deps import PhonebookDep, PhonebookFeedbackDep
 from app.core.pagination import PageParams
 from app.schemas import Page
-from app.schemas.phonebook import PublicEntry, PublicNode
+from app.schemas.phonebook import FeedbackAccepted, FeedbackCreate, PublicEntry, PublicNode
+from app.services import notifications
 
 router = APIRouter(prefix="/api/phonebook", tags=["phonebook"])
 
@@ -61,3 +62,24 @@ async def phonebook_entries(
         total,
         params,
     )
+
+
+@router.post(
+    "/feedback",
+    response_model=FeedbackAccepted,
+    status_code=201,
+    summary="Обратная связь по справочнику",
+)
+async def submit_feedback(
+    payload: FeedbackCreate,
+    background_tasks: BackgroundTasks,
+    service: PhonebookFeedbackDep,
+) -> FeedbackAccepted:
+    """Заявка уходит в общий конвейер Helpdesk от имени ``svc-feedback``.
+
+    Форма открыта всем, поэтому частота ограничена на сервере (429 с
+    ``Retry-After``), а не доверием браузеру.
+    """
+    ticket_id = await service.submit(payload)
+    notifications.schedule_ticket_created(background_tasks, ticket_id)
+    return FeedbackAccepted(ticket_id=ticket_id)

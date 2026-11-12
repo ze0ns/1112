@@ -47,6 +47,7 @@ EXPECTED_API_PATHS = {
     "/api/workspace/phonebook/tree",
     "/api/phonebook/tree",
     "/api/phonebook/entries",
+    "/api/phonebook/feedback",
     "/api/admin/config/ldap",
     "/api/admin/config/smtp",
     "/api/admin/config/smtp/test",
@@ -87,6 +88,12 @@ def frontend(tmp_path: Path) -> Path:
     )
     (root / "workspace" / "admin.html").write_text(
         "<html><body>helpdesk-admin</body></html>", encoding="utf-8"
+    )
+    (root / "phonebook.html").write_text(
+        "<html><body>helpdesk-phonebook</body></html>", encoding="utf-8"
+    )
+    (root / "workspace" / "phonebook.html").write_text(
+        "<html><body>helpdesk-workspace-phonebook</body></html>", encoding="utf-8"
     )
     (root / "static" / "assets" / "app.js").write_text("console.log('helpdesk')", encoding="utf-8")
     return root
@@ -134,6 +141,7 @@ class TestRouteTable:
             ("/workspace/login", "helpdesk-login"),
             ("/workspace", "helpdesk-workspace"),
             ("/workspace/config", "helpdesk-admin"),
+            ("/phonebook", "helpdesk-phonebook"),
         ):
             response = await client.get(path)
             assert response.status_code == 200, path
@@ -161,6 +169,7 @@ class TestRouteTable:
             "/workspace",
             "/workspace/config",
             "/workspace/phonebook",
+            "/phonebook",
         }
         assert set(PAGES.values()) == {
             "index.html",
@@ -168,6 +177,7 @@ class TestRouteTable:
             "workspace/index.html",
             "workspace/admin.html",
             "workspace/phonebook.html",
+            "phonebook.html",
         }
 
 

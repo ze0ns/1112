@@ -47,6 +47,17 @@ class Forbidden(DomainError):
     default_detail = "Недостаточно прав для выполнения действия"
 
 
+class RateLimited(DomainError):
+    """Публичные формы без авторизации: лимит отправок в единицу времени.
+
+    ``Retry-After`` выставляется в месте raise — окно троттлинга знает сервис,
+    а не базовый класс.
+    """
+
+    status_code = 429
+    default_detail = "Слишком много обращений подряд, попробуйте позже"
+
+
 class Unauthorized(DomainError):
     status_code = 401
     default_detail = "Требуется авторизация"

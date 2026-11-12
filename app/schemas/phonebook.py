@@ -152,3 +152,29 @@ class EmployeeOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     employee_ids: list[UUID] = Field(min_length=1)
+
+
+class FeedbackCreate(BaseModel):
+    """Сообщение из формы обратной связи на странице справочника.
+
+    Форма открыта всем без авторизации, поэтому «имя» и «контакт» —
+    необязательные строки свободной формы, а не поля профиля. Минимум на
+    сообщении отсекает случайные клики и пустые заявки.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, max_length=100)
+    contact: str | None = Field(default=None, max_length=100)
+    message: str = Field(min_length=10, max_length=2000)
+
+    @field_validator("message", "name", "contact", mode="before")
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class FeedbackAccepted(BaseModel):
+    """Заявка создана: идентификатор нужен только для ответа сервера."""
+
+    ticket_id: UUID
