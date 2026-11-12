@@ -17,8 +17,6 @@ from sqlalchemy.orm import selectinload
 from app.infrastructure.db.models import Employee, PhonebookNode
 from app.services.unique import savepoint_as_conflict
 
-DEFAULT_BRANCH_NAME = "Организация"
-
 
 def normalize_name(name: str) -> str:
     """Пробелы по краям и двойные пробелы внутри не должны жить в дереве."""
@@ -61,8 +59,9 @@ class PhonebookNodeRepository:
         )
 
     async def get_by_name(self, name: str) -> PhonebookNode | None:
+        name = normalize_name(name)
         return await self._session.scalar(
-            select(PhonebookNode).where(PhonebookNode.name == normalize_name(name))
+            select(PhonebookNode).where(PhonebookNode.name == name)
         )
 
     async def add(self, node: PhonebookNode) -> PhonebookNode:
@@ -130,7 +129,6 @@ class PhonebookNodeRepository:
         }
 
         parent_id = root_branch.id
-        parent = root_branch
         for path in wanted_paths:
             node = nodes.get(path)
             if node is None:
@@ -152,7 +150,6 @@ class PhonebookNodeRepository:
                     self._session.add(node)
                     await self._session.flush()
                     nodes[path] = node
-            parent = node
             parent_id = node.id
         return nodes
 
@@ -171,7 +168,7 @@ class PhonebookNodeRepository:
         )
         if node is None:
             node = await self.add(
-                PhonebookNode(node_type="branch", name=DEFAULT_BRANCH_NAME)
+                PhonebookNode(node_type="branch", name="Организация")
             )
         return node
 

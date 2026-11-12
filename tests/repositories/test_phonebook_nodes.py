@@ -55,10 +55,13 @@ class TestCrud:
         await repo.add(
             PhonebookNode(node_type="department", name="Отдел   кадров", parent_id=branch.id)
         )
-        found = await repo.get_by_name("Отдел   кадров ")
+        found = await repo.get_by_name("  Отдел   кадров ")
         # Нормализация схлопывает пробелы, но регистр сохраняется: имя — данные
         # администратора, а не ключ каталога.
         assert found is not None and found.name == "Отдел кадров"
+
+        # Регистр значим: «отдел кадров» — это не узел «Отдел кадров».
+        assert await repo.get_by_name("отдел кадров") is None
 
     async def test_duplicate_ad_path_breaks_transaction(
         self, repo: PhonebookNodeRepository, branch: PhonebookNode, savepoint
@@ -132,6 +135,13 @@ class TestEnsurePath:
         root = await repo.ensure_root_branch()
         assert await repo.ensure_path("   /  ", root) == {}
 
+    async def test_empty_root_branch_creates_branch(
+        self, repo: PhonebookNodeRepository
+    ) -> None:
+        root = await repo.ensure_root_branch()
+        assert root.node_type == "branch"
+        assert root.name == "Организация"
+
 
 class TestOrderAndCounts:
     async def test_set_employee_order_touches_only_same_department(
@@ -192,7 +202,7 @@ class TestOrderAndCounts:
 
 
 class TestDeleteGuard:
-    async def test_restict_blocks_node_with_children(
+    async def test_restrict_blocks_node_with_children(
         self, repo: PhonebookNodeRepository, savepoint
     ) -> None:
         root = await repo.ensure_root_branch()
