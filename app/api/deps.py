@@ -34,6 +34,7 @@ from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
+from app.infrastructure.repositories.phonebook_nodes import PhonebookNodeRepository
 from app.infrastructure.repositories.tickets import TicketRepository
 from app.infrastructure.repositories.users import UserRepository
 from app.infrastructure.storage.local import LocalFileStorage
@@ -150,7 +151,9 @@ def get_settings_service(session: SessionDep) -> SettingsService:
 
 
 def get_phonebook(session: SessionDep) -> PhonebookService:
-    return PhonebookService(EmployeeRepository(session))
+    return PhonebookService(
+        EmployeeRepository(session), PhonebookNodeRepository(session)
+    )
 
 
 def get_employee_sync(session: SessionDep) -> EmployeeSyncService:

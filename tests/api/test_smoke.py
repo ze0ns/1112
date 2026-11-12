@@ -45,6 +45,8 @@ EXPECTED_API_PATHS = {
     "/api/workspace/phonebook",
     "/api/workspace/phonebook/departments",
     "/api/workspace/phonebook/tree",
+    "/api/phonebook/tree",
+    "/api/phonebook/entries",
     "/api/admin/config/ldap",
     "/api/admin/config/smtp",
     "/api/admin/config/smtp/test",

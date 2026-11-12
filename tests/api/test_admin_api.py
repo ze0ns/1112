@@ -111,6 +111,7 @@ async def job_factory(test_database_url: str) -> AsyncIterator[async_sessionmake
                 "ticket_logs",
                 "ticket_messages",
                 "tickets",
+                "phonebook_nodes",
                 "categories",
                 "employees",
                 "users",

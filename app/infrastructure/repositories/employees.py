@@ -150,13 +150,86 @@ class EmployeeRepository:
                     )
                 )
 
+        return await self._page_employees(conditions, params)
+
+    async def phonebook_in_nodes(
+        self,
+        node_ids: list[UUID],
+        q: str | None = None,
+        page: int = 1,
+        size: int = 50,
+    ) -> tuple[list[Employee], int]:
+        """Активные сотрудники перечисленных узлов (публичный справочник).
+
+        Поддерево считает сервис: он собирает идентификаторы из дерева узлов
+        и передаёт их одним списком. Порядок — ручной сначала
+        (``sort_order``), внутри одинакового порядка — по ФИО.
+        """
+        params = PageParams(page=page, size=size)
+        conditions: list[Any] = [
+            Employee.is_active.is_(True),
+            Employee.node_id.in_(node_ids),
+            *self._phonebook_matches(q),
+        ]
+        return await self._page_employees(conditions, params)
+
+    async def phonebook_without_node(
+        self, q: str | None = None, page: int = 1, size: int = 50
+    ) -> tuple[list[Employee], int]:
+        """Активные сотрудники без узла — карточки «Без отдела»."""
+        params = PageParams(page=page, size=size)
+        conditions: list[Any] = [
+            Employee.is_active.is_(True),
+            Employee.node_id.is_(None),
+            *self._phonebook_matches(q),
+        ]
+        return await self._page_employees(conditions, params)
+
+    @staticmethod
+    def _phonebook_matches(q: str | None) -> list[Any]:
+        """Условия поиска по контактам; пустой запрос совпадений не даёт."""
+        if not (q and q.strip()):
+            return []
+        pattern = like_pattern(q)
+        matches: list[Any] = [
+            Employee.username.ilike(pattern),
+            Employee.first_name.ilike(pattern),
+            Employee.last_name.ilike(pattern),
+            Employee.department.ilike(pattern),
+            Employee.position.ilike(pattern),
+            Employee.email.ilike(pattern),
+            Employee.phone.ilike(pattern),
+            Employee.mobile_phone.ilike(pattern),
+            Employee.note.ilike(pattern),
+            Employee.messenger.ilike(pattern),
+        ]
+        digits = phone_digits(q)
+        if digits:
+            matches.append(
+                func.regexp_replace(Employee.phone, r"\D", "", "g").like(f"%{digits}%")
+            )
+            matches.append(
+                func.regexp_replace(Employee.mobile_phone, r"\D", "", "g").like(
+                    f"%{digits}%"
+                )
+            )
+        return [or_(*matches)]
+
+    async def _page_employees(
+        self, conditions: list[Any], params: PageParams
+    ) -> tuple[list[Employee], int]:
         total = await self._session.scalar(
             select(func.count()).select_from(Employee).where(*conditions)
         )
         rows = await self._session.scalars(
             select(Employee)
             .where(*conditions)
-            .order_by(Employee.last_name, Employee.first_name, Employee.username)
+            .order_by(
+                Employee.sort_order,
+                Employee.last_name,
+                Employee.first_name,
+                Employee.username,
+            )
             .offset(params.offset)
             .limit(params.limit)
         )
