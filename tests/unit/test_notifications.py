@@ -178,11 +178,13 @@ async def seed(
             message_id = created.id
 
         ticket_id, employee_id, engineer_id = ticket.id, employee.id, engineer.id
+        ticket_number = ticket.number
         await session.commit()
     # (сессия уже закрыта, но объект сравним по идентичности)
 
     return {
         "ticket_id": ticket_id,
+        "ticket_number": ticket_number,
         "employee_id": employee_id,
         "engineer_id": engineer_id,
         "message_id": message_id,
@@ -242,10 +244,11 @@ class TestRecipients:
         assert mail["to"] == IT_EMAIL
         assert "новая заявка" in mail["subject"]
         assert "Принтер печатает полосами" in mail["subject"]
+        assert f"№{ids['ticket_number']}" in mail["subject"]
         assert "Иванов Иван" in mail["text"]
         assert "Кадры" in mail["text"] and "+7 495 123-45-67" in mail["text"]
         assert "С 3 этажа" in mail["text"]
-        assert str(ids["ticket_id"]) in mail["text"]
+        assert f"Номер заявки: №{ids['ticket_number']}" in mail["text"]
 
     async def test_staff_message_recipient_is_the_applicant(self, factory, reset_smtp) -> None:
         ids = await seed(factory)

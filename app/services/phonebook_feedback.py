@@ -48,8 +48,8 @@ class PhonebookFeedbackService:
         self._session = session
         self._creation = creation
 
-    async def submit(self, payload: FeedbackCreate) -> UUID:
-        """Создать заявку от имени служебного сотрудника; вернуть её id."""
+    async def submit(self, payload: FeedbackCreate) -> Ticket:
+        """Создать заявку от имени служебного сотрудника; вернуть её (id + номер)."""
         category = await self._ensure_category()
         employee = await self._ensure_service_employee()
         await self._ensure_not_flooded(employee.id)
@@ -63,11 +63,12 @@ class PhonebookFeedbackService:
             ),
         )
         logger.info(
-            "phonebook feedback accepted: ticket=%s message_len=%s",
+            "phonebook feedback accepted: ticket=%s number=%s message_len=%s",
             ticket.id,
+            ticket.number,
             len(payload.message),
         )
-        return ticket.id
+        return ticket
 
     async def _ensure_category(self) -> Category:
         categories = CategoryRepository(self._session)

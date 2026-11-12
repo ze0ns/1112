@@ -175,6 +175,7 @@ class FeedbackCreate(BaseModel):
 
 
 class FeedbackAccepted(BaseModel):
-    """Заявка создана: идентификатор нужен только для ответа сервера."""
+    """Заявка создана: номер показываем отправителю — по нему он ссылается в переписке."""
 
     ticket_id: UUID
+    number: int

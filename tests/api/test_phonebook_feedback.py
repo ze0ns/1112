@@ -39,11 +39,15 @@ async def create_feedback(client: AsyncClient, **overrides: object):
 
 
 class TestFeedbackContract:
-    async def test_anonymous_can_submit(self, api_client: AsyncClient) -> None:
+    async def test_anonymous_can_submit(
+        self, api_client: AsyncClient, mail_outbox: object
+    ) -> None:
         response = await create_feedback(api_client)
 
         assert response.status_code == 201
-        assert response.json()["ticket_id"]
+        body = response.json()
+        assert body["ticket_id"]
+        assert isinstance(body["number"], int) and body["number"] >= 1
 
     async def test_message_is_required_and_meaningful(
         self, api_client: AsyncClient

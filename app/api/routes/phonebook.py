@@ -80,6 +80,6 @@ async def submit_feedback(
     Форма открыта всем, поэтому частота ограничена на сервере (429 с
     ``Retry-After``), а не доверием браузеру.
     """
-    ticket_id = await service.submit(payload)
-    notifications.schedule_ticket_created(background_tasks, ticket_id)
-    return FeedbackAccepted(ticket_id=ticket_id)
+    ticket = await service.submit(payload)
+    notifications.schedule_ticket_created(background_tasks, ticket.id)
+    return FeedbackAccepted(ticket_id=ticket.id, number=ticket.number)

@@ -31,8 +31,6 @@ from app.services.settings import smtp_data_from_model
 logger = get_logger(__name__)
 
 SUBJECT_PREFIX = "Helpdesk"
-#: Человекочитаемого номера у тикета нет, а ссылаться в теме на что-то нужно.
-SHORT_ID_LENGTH = 8
 EXCERPT_LENGTH = 300
 
 
@@ -43,8 +41,9 @@ class Mail:
     text: str
 
 
-def short_id(value: UUID) -> str:
-    return str(value)[:SHORT_ID_LENGTH]
+def ticket_ref(ticket: Ticket) -> str:
+    """Пометка в теме письма: по номеру заявки люди её узнают и цитируют."""
+    return f"{SUBJECT_PREFIX} №{ticket.number}"
 
 
 def _excerpt(body: str) -> str:
@@ -63,7 +62,7 @@ def created_mail(ticket: Ticket, recipient: str) -> Mail:
     author = ticket.employee
     return Mail(
         to=recipient,
-        subject=f"[{SUBJECT_PREFIX} {short_id(ticket.id)}] новая заявка: {ticket.subject}",
+        subject=f"[{ticket_ref(ticket)}] новая заявка: {ticket.subject}",
         text="\n".join(
             (
                 f"Создана заявка «{ticket.subject}».",
@@ -77,7 +76,7 @@ def created_mail(ticket: Ticket, recipient: str) -> Mail:
                 "Описание:",
                 _excerpt(ticket.description),
                 "",
-                f"Идентификатор заявки: {ticket.id}",
+                f"Номер заявки: №{ticket.number}",
             )
         ),
     )
@@ -87,13 +86,13 @@ def status_changed_mail(ticket: Ticket, old: str, new: str) -> Mail:
     assignee = ticket.assignee
     return Mail(
         to=_applicant_email(ticket.employee),
-        subject=f"[{SUBJECT_PREFIX} {short_id(ticket.id)}] заявка: {ticket.subject}",
+        subject=f"[{ticket_ref(ticket)}] заявка: {ticket.subject}",
         text="\n".join(
             (
                 f"Статус вашей заявки «{ticket.subject}» изменён: {old} → {new}.",
                 "",
                 f"Исполнитель: {assignee.full_name if assignee else 'ещё не назначен'}",
-                f"Идентификатор заявки: {ticket.id}",
+                f"Номер заявки: №{ticket.number}",
             )
         ),
     )
@@ -102,7 +101,7 @@ def status_changed_mail(ticket: Ticket, old: str, new: str) -> Mail:
 def staff_answer_mail(ticket: Ticket, message: TicketMessage) -> Mail:
     return Mail(
         to=_applicant_email(ticket.employee),
-        subject=f"[{SUBJECT_PREFIX} {short_id(ticket.id)}] ответ по заявке: {ticket.subject}",
+        subject=f"[{ticket_ref(ticket)}] ответ по заявке: {ticket.subject}",
         text="\n".join(
             (
                 f"Исполнитель {ticket.assignee.full_name if ticket.assignee else ''}"
@@ -111,7 +110,7 @@ def staff_answer_mail(ticket: Ticket, message: TicketMessage) -> Mail:
                 _excerpt(message.body),
                 "",
                 "Чтобы дополнить заявку, ответьте в чате на её странице.",
-                f"Идентификатор заявки: {ticket.id}",
+                f"Номер заявки: №{ticket.number}",
             )
         ),
     )
@@ -122,7 +121,7 @@ def applicant_message_mail(ticket: Ticket, message: TicketMessage) -> Mail:
     assignee = ticket.assignee
     return Mail(
         to=_staff_email(assignee),
-        subject=(f"[{SUBJECT_PREFIX} {short_id(ticket.id)}] сообщение по заявке: {ticket.subject}"),
+        subject=(f"[{ticket_ref(ticket)}] сообщение по заявке: {ticket.subject}"),
         text="\n".join(
             (
                 f"Заявитель {_employee_label(author)} дополнил заявку «{ticket.subject}»"
@@ -131,7 +130,7 @@ def applicant_message_mail(ticket: Ticket, message: TicketMessage) -> Mail:
                 "Исполнитель: " + (assignee.full_name if assignee else "—"),
                 _excerpt(message.body),
                 "",
-                f"Идентификатор заявки: {ticket.id}",
+                f"Номер заявки: №{ticket.number}",
             )
         ),
     )

@@ -108,6 +108,7 @@ def make_ticket(**overrides: object) -> Ticket:
     )
     data: dict[str, object] = {
         "id": uuid.uuid4(),
+        "number": 7,
         "subject": "Не печатает принтер",
         "description": "Принтер 3 этаж",
         "status": TicketStatus.IN_PROGRESS,
@@ -367,6 +368,7 @@ class TestOutputSerialization:
     def test_ticket_read_has_no_children(self) -> None:
         assert set(TicketRead.model_fields) == {
             "id",
+            "number",
             "subject",
             "status",
             "category",

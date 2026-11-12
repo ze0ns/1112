@@ -60,6 +60,9 @@ class TicketRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    #: Человекочитаемый номер заявки («№ 12»): по нему ссылаются в письмах
+    #: и переписке, UUID остаётся техническим идентификатором.
+    number: int
     subject: str
     status: TicketStatus
     category: CategoryRead

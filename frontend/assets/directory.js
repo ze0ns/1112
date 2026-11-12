@@ -472,10 +472,10 @@ var Directory = (function () {
     }
     button.disabled = true;
     try {
-      await Api.postJson("/phonebook/feedback", payload);
+      var accepted = await Api.postJson("/phonebook/feedback", payload);
       closeDialog(el("feedback-dialog"));
       el("feedback-form").reset();
-      notice("Спасибо! Заявка передана в ИТ-отдел.");
+      notice("Спасибо! Заявка №" + accepted.number + " передана в ИТ-отдел.");
     } catch (error) {
       var retry = error && error.headers && error.headers.get
         ? error.headers.get("Retry-After")

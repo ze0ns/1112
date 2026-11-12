@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Sequence, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.db.base import Base
@@ -37,6 +37,19 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_tickets_status_created", "status", "created_at"),
         Index("ix_tickets_employee_created", "employee_id", "created_at"),
         Index("ix_tickets_assignee_status", "assignee_id", "status"),
+    )
+
+    #: Сквозной человекочитаемый номер: Postgres-последовательность, а не
+    #: ``max(number)+1`` — nextval атомарна при конкурентных созданиях. UUID
+    #: остаётся техническим ключом, номером пользуются люди (письма, UI).
+    #: Конструкция ``Sequence`` в колонке создаёт последовательность вместе с
+    #: тестовой схемой, server_default заставляет ORM забрать значение через
+    #: RETURNING сразу после INSERT.
+    number: Mapped[int] = mapped_column(
+        Integer,
+        Sequence("ticket_number_seq"),
+        nullable=False,
+        server_default=text("nextval('ticket_number_seq')"),
     )
 
     subject: Mapped[str] = mapped_column(String(200), nullable=False)

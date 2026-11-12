@@ -166,7 +166,7 @@ var HelpdeskUser = (function () {
       var badge = tag("span", "shrink-0 mt-0.5 text-xs px-2 py-0.5 rounded-full " + statusClasses(ticket.status),
         statusLabel(ticket.status));
       var body = tag("span", "min-w-0 flex-1");
-      body.appendChild(tag("span", "block font-medium truncate", ticket.subject));
+      body.appendChild(tag("span", "block font-medium truncate", "№" + ticket.number + " · " + ticket.subject));
       var meta = tag("span", "block text-xs text-slate-500");
       meta.textContent = [
         ticket.category ? ticket.category.name : "без категории",
@@ -381,7 +381,7 @@ var HelpdeskUser = (function () {
       return;
     }
 
-    el("detail-subject").textContent = ticket.subject;
+    el("detail-subject").textContent = "№" + ticket.number + " · " + ticket.subject;
     renderMeta(ticket);
     el("detail-description").textContent = ticket.description;
 
@@ -514,7 +514,7 @@ var HelpdeskUser = (function () {
       el("category").value = "";
       state.page = 1;
       state.status = "";
-      el("create-status").textContent = "Заявка " + (ticket.subject || "") + " создана";
+      el("create-status").textContent = "Заявка №" + ticket.number + " «" + (ticket.subject || "") + "» создана";
       notice("Заявка отправлена, ИТ-отдел уведомлён.", null);
       state.selected = ticket.id;
       state.detailTab = "ticket";

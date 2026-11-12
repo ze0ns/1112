@@ -140,6 +140,29 @@ class TestCreateWithoutFile:
         assert detail.attachments == []
 
 
+class TestTicketNumbering:
+    async def test_numbers_are_sequential_and_stable(
+        self,
+        creation: TicketCreationService,
+        session: AsyncSession,
+        employee_factory,
+        category_factory,
+    ) -> None:
+        """Номер выдаётся последовательностью БД: без пробелов между заявками."""
+        employee = await employee_factory(username="numbered")
+        category = await category_factory(name="Нумерация")
+
+        first = await creation.create(
+            employee.id, TicketCreate(subject="Первая", description="Тело", category_id=category.id)
+        )
+        second = await creation.create(
+            employee.id, TicketCreate(subject="Вторая", description="Тело", category_id=category.id)
+        )
+
+        assert first.number >= 1
+        assert second.number == first.number + 1
+
+
 class TestCreateWithFile:
     async def test_file_ticket_attachment_and_two_logs(
         self,

@@ -283,7 +283,7 @@ var Workspace = (function () {
         statusClasses(ticket.status), statusLabel(ticket.status)));
 
       var body = tag("span", "min-w-0 flex-1");
-      body.appendChild(tag("span", "block font-medium truncate", ticket.subject));
+      body.appendChild(tag("span", "block font-medium truncate", "№" + ticket.number + " · " + ticket.subject));
 
       var meta = tag("span", "block text-xs text-slate-500");
       var applicant = ticket.employee || {};
@@ -452,7 +452,7 @@ var Workspace = (function () {
       return;
     }
 
-    el("detail-subject").textContent = ticket.subject;
+    el("detail-subject").textContent = "№" + ticket.number + " · " + ticket.subject;
     renderMeta(ticket);
     el("detail-description").textContent = ticket.description;
 
