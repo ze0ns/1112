@@ -194,8 +194,8 @@ class TestWorkspaceCreateForm:
         ):
             assert f'id="{element_id}"' in html, element_id
 
-        # Форма выше списка: заявка создаётся там же, где её видно.
-        assert html.index('id="create-form"') < html.index('id="ticket-list"')
+        # Форма — отдельная карточка справа от карточки заявки.
+        assert html.index('id="detail"') < html.index('id="create-form"')
         # Селект наполняется скриптом — статический disabled заблокировал бы выбор.
         assert 'id="initiator-select" disabled' not in html
 
