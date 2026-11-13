@@ -175,6 +175,38 @@ class TestClientMirrorsServerRules:
         assert 'maxlength="10000"' in html
 
 
+class TestWorkspaceCreateForm:
+    """Форма «создать от имени сотрудника» в пуле: контракт полей и запросов."""
+
+    def test_pool_page_has_all_create_form_fields(self) -> None:
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        for element_id in (
+            "create-form",
+            "initiator-search",
+            "initiator-select",
+            "create-subject",
+            "create-description",
+            "create-category",
+            "create-file",
+            "create-submit",
+            "create-status",
+        ):
+            assert f'id="{element_id}"' in html, element_id
+
+        # Форма выше списка: заявка создаётся там же, где её видно.
+        assert html.index('id="create-form"') < html.index('id="ticket-list"')
+
+    def test_create_form_posts_multipart_to_workspace(self) -> None:
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert 'Api.postMultipart("/workspace/tickets"' in source
+        for field in ("employee_id", "subject", "description", "category_id"):
+            assert f"{field}:" in source, field
+        # Инициаторы — из справочника, а не из пула.
+        assert '"/workspace/initiators"' in source
+
+
 class TestSessionFlow:
     def test_unauthorized_clears_token_and_reports_the_reason(self) -> None:
         api = (ASSETS / "api.js").read_text(encoding="utf-8")
@@ -426,7 +458,9 @@ class TestWorkspacePages:
         markers = ['id="reply-body"', 'id="reply-submit"', 'id="take"', 'id="close"']
         positions = [html.index(marker) for marker in markers]
         assert positions == sorted(positions)
-        assert html.index('id="take"') < html.index("</form>")
+        # Якорь — в пределах reply-form: форма создания выше не смещает его.
+        reply_form = html[html.index('id="reply-form"'):]
+        assert 'id="take"' in reply_form[: reply_form.index("</form>")]
         # Подсказки разделены: доступность ответа — у поля, действия — у кнопок.
         assert "var hints = [takeHint(ticket), closeHint(ticket)]" in workspace
         assert 'el("reply-hint").textContent = replyHint' in workspace

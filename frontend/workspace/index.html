@@ -57,6 +57,57 @@
         </label>
       </div>
 
+      <form id="create-form" class="rounded-lg border border-slate-200 p-3 mb-4 space-y-2 bg-slate-50">
+        <h2 class="text-sm font-semibold text-slate-700">Создать заявку от имени сотрудника</h2>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Инициатор (поиск по ФИО или логину)</span>
+          <input id="initiator-search" type="search" autocomplete="off"
+                 class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                 placeholder="Начните вводить имя…">
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Выбранный сотрудник</span>
+          <select id="initiator-select" disabled
+                  class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm bg-white disabled:opacity-60"></select>
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Тема</span>
+          <input id="create-subject" type="text" maxlength="200" required
+                 class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                 placeholder="Коротко: что случилось">
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Описание</span>
+          <textarea id="create-description" rows="3" maxlength="10000" required
+                    class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                    placeholder="Подробности для инженера"></textarea>
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Категория</span>
+          <select id="create-category" required
+                  class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm bg-white"></select>
+        </label>
+
+        <label class="block text-sm">
+          <span class="text-slate-600">Файл (необязательно)</span>
+          <input id="create-file" type="file"
+                 class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
+        </label>
+
+        <div class="flex items-center gap-3">
+          <button id="create-submit" type="submit" disabled
+                  class="px-4 py-2 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
+            Создать заявку
+          </button>
+          <p id="create-status" role="status" aria-live="polite" class="text-sm text-slate-600"></p>
+        </div>
+      </form>
+
       <ul id="ticket-list" class="divide-y divide-slate-200"></ul>
       <p id="tickets-empty" class="text-sm text-slate-500 py-2">По этому фильтру заявок нет.</p>
 

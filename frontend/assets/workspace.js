@@ -585,6 +585,125 @@ var Workspace = (function () {
     });
   }
 
+  /* -- создание заявки от имени сотрудника ----------------------------- */
+  var initiatorSearchTimer = null;
+
+  function loadCreateCategories() {
+    return Api.get("/categories").then(function (categories) {
+      var select = el("create-category");
+      clear(select);
+      var placeholder = tag("option", null, "Выберите категорию");
+      placeholder.value = "";
+      select.appendChild(placeholder);
+      categories.forEach(function (category) {
+        var option = tag("option", null, category.name);
+        option.value = category.id;
+        select.appendChild(option);
+      });
+      syncCreateSubmit();
+    }).catch(function (error) {
+      notice(error.message, "error");
+    });
+  }
+
+  function searchInitiators(query) {
+    var path = "/workspace/initiators";
+    if (query) {
+      path += "?q=" + encodeURIComponent(query);
+    }
+    return Api.get(path).then(function (items) {
+      var select = el("initiator-select");
+      clear(select);
+      var placeholder = tag("option", null, "Выберите сотрудника");
+      placeholder.value = "";
+      select.appendChild(placeholder);
+      items.forEach(function (employee) {
+        var option = tag("option", null, employee.display_name + " (" + employee.username + ")");
+        option.value = employee.id;
+        select.appendChild(option);
+      });
+      if (!items.length) {
+        var empty = tag("option", null, "Никого не нашли");
+        empty.value = "";
+        select.appendChild(empty);
+      }
+      syncCreateSubmit();
+    }).catch(function (error) {
+      notice(error.message, "error");
+    });
+  }
+
+  function onInitiatorSearchInput() {
+    window.clearTimeout(initiatorSearchTimer);
+    initiatorSearchTimer = window.setTimeout(function () {
+      var query = el("initiator-search").value.trim();
+      searchInitiators(query);
+    }, 300);
+  }
+
+  function syncCreateSubmit() {
+    var submit = el("create-submit");
+    if (!submit) {
+      return;
+    }
+    var ready = Boolean(
+      el("initiator-select").value &&
+        el("create-subject").value.trim() &&
+        el("create-description").value.trim() &&
+        el("create-category").value
+    );
+    submit.disabled = state.busy || !ready;
+  }
+
+  function submitCreateTicket(event) {
+    event.preventDefault();
+    var employeeId = el("initiator-select").value;
+    var subject = el("create-subject").value.trim();
+    var description = el("create-description").value.trim();
+    var categoryId = el("create-category").value;
+    var file = el("create-file").files[0] || null;
+
+    if (!employeeId || !subject || !description || !categoryId) {
+      notice("Заполните инициатора, тему, описание и категорию.", "error");
+      return Promise.resolve(null);
+    }
+
+    var problem = Api.validateFile(file);
+    if (problem) {
+      el("create-status").textContent = problem;
+      return Promise.resolve(null);
+    }
+
+    var button = el("create-submit");
+    button.disabled = true;
+    el("create-status").textContent = "Отправляем…";
+
+    return Api.postMultipart("/workspace/tickets", {
+      employee_id: employeeId,
+      subject: subject,
+      description: description,
+      category_id: categoryId
+    }, file).then(function (ticket) {
+      el("create-form").reset();
+      var select = el("initiator-select");
+      clear(select);
+      var placeholder = tag("option", null, "Выберите сотрудника");
+      placeholder.value = "";
+      select.appendChild(placeholder);
+      syncCreateSubmit();
+      el("create-status").textContent = "Заявка №" + ticket.number + " создана";
+      notice("Заявка от имени сотрудника отправлена.", null);
+      return loadPool();
+    }).catch(function (error) {
+      el("create-status").textContent = "";
+      notice(error.message, "error");
+      return null;
+    }).finally(function () {
+      button.disabled = false;
+      syncCreateSubmit();
+    });
+  }
+
   function fetchDetail(ticketId) {
     return Api.get("/workspace/tickets/" + encodeURIComponent(ticketId)).then(function (ticket) {
       if (state.selected !== ticketId) {
@@ -907,6 +1026,13 @@ var Workspace = (function () {
       el("assign").disabled = state.busy || !select.value || select.value === select.dataset.assigneeId;
     });
     el("reply-form").addEventListener("submit", sendReply);
+    el("create-form").addEventListener("submit", submitCreateTicket);
+    el("initiator-search").addEventListener("input", onInitiatorSearchInput);
+    el("initiator-select").addEventListener("change", syncCreateSubmit);
+    ["create-subject", "create-description"].forEach(function (id) {
+      el(id).addEventListener("input", syncCreateSubmit);
+    });
+    el("create-category").addEventListener("change", syncCreateSubmit);
 
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
@@ -924,6 +1050,7 @@ var Workspace = (function () {
     });
     window.addEventListener("pagehide", stopPolling);
 
+    loadCreateCategories();
     requireStaff().then(function (me) {
       if (!me) {
         return null;

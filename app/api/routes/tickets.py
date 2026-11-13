@@ -8,10 +8,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Query, status
 from pydantic import ValidationError
 from starlette.responses import FileResponse
 
@@ -23,6 +23,7 @@ from app.api.deps import (
     TicketMessagingDep,
     TicketQueriesDep,
 )
+from app.api.form_helpers import CategoryId, FormFields, OptionalFile, file_or_none, form_error
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Ticket, TicketStatus
 from app.schemas import (
@@ -36,26 +37,6 @@ from app.schemas import (
 from app.services import notifications
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
-
-FormFields = Annotated[str, Form()]
-CategoryId = Annotated[str, Form()]
-OptionalFile = Annotated[UploadFile | None, File()]
-
-
-def _form_error(exc: ValidationError) -> HTTPException:
-    """422 в той же форме, что и у автоматической валидации FastAPI."""
-    detail: list[dict[str, Any]] = [
-        {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
-        for error in exc.errors()
-    ]
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
-
-
-def _file_or_none(attachment: UploadFile | None) -> UploadFile | None:
-    """Фронтенд отправляет пустое поле ``file``, когда файл не выбран."""
-    if attachment is None or not (attachment.filename or "").strip():
-        return None
-    return attachment
 
 
 @router.post(
@@ -79,9 +60,9 @@ async def create_ticket(
             {"subject": subject, "description": description, "category_id": category_id}
         )
     except ValidationError as exc:
-        raise _form_error(exc) from exc
+        raise form_error(exc) from exc
 
-    ticket = await creation.create(principal.id, data, _file_or_none(attachment))
+    ticket = await creation.create(principal.id, data, file_or_none(attachment))
     notifications.schedule_ticket_created(background_tasks, ticket.id)
     return await queries.get_my(ticket.id, principal.id)
 

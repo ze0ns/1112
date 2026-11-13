@@ -9,24 +9,29 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Query, status
+from pydantic import TypeAdapter, ValidationError
 
 from app.api.deps import (
     PhonebookDep,
     StaffDep,
+    TicketCreationDep,
     TicketMessagingDep,
     TicketQueriesDep,
     TicketWorkflowDep,
 )
+from app.api.form_helpers import CategoryId, FormFields, OptionalFile, file_or_none, form_error
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Ticket, TicketStatus, User
 from app.schemas import (
     DepartmentNode,
+    EmployeeShort,
     MessageCreate,
     MessageRead,
     Page,
     PhonebookEntry,
     TicketAssign,
+    TicketCreate,
     TicketDetail,
     TicketRead,
     UserShort,
@@ -36,6 +41,9 @@ from app.services import notifications
 router = APIRouter(prefix="/api/workspace", tags=["workspace"])
 
 StatusFilter = Annotated[TicketStatus | None, Query(alias="status")]
+
+#: employee_id приходит строкой из формы; TypeAdapter даёт 422 в формате Pydantic.
+EmployeeIdField = TypeAdapter(UUID)
 
 
 @router.get("/tickets", response_model=Page[TicketRead], summary="Общий пул заявок")
@@ -68,6 +76,61 @@ async def get_ticket(
     queries: TicketQueriesDep,
 ) -> Ticket:
     return await queries.get_workspace(ticket_id)
+
+
+@router.post(
+    "/tickets",
+    response_model=TicketDetail,
+    status_code=status.HTTP_201_CREATED,
+    summary="Создать заявку от имени сотрудника",
+)
+async def create_ticket_on_behalf(
+    background_tasks: BackgroundTasks,
+    principal: StaffDep,
+    creation: TicketCreationDep,
+    queries: TicketQueriesDep,
+    employee_id: FormFields,
+    subject: FormFields,
+    description: FormFields,
+    category_id: CategoryId,
+    attachment: OptionalFile = None,
+) -> Ticket:
+    """Заявка от имени выбранного сотрудника.
+
+    Форма идентична заявителю; ``actor`` переводит принципал инженера в
+    колонки аудита, вложение привязывается к пользователю. Ответ — через
+    ``get_workspace``: создатель не является заявителем этой заявки.
+    """
+    try:
+        initiator_id = EmployeeIdField.validate_python(employee_id)
+        data = TicketCreate.model_validate(
+            {"subject": subject, "description": description, "category_id": category_id}
+        )
+    except ValidationError as exc:
+        raise form_error(exc) from exc
+
+    ticket = await creation.create(initiator_id, data, file_or_none(attachment), actor=principal)
+    notifications.schedule_ticket_created(background_tasks, ticket.id)
+    return await queries.get_workspace(ticket.id)
+
+
+@router.get(
+    "/initiators",
+    response_model=list[EmployeeShort],
+    summary="Кандидаты в инициаторы заявки",
+)
+async def list_initiators(
+    principal: StaffDep,
+    phonebook: PhonebookDep,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+) -> list[EmployeeShort]:
+    """Активные сотрудники для выбора инициатора.
+
+    Служба справочника уже отфильтровала отключённые записи и svc-аккаунты;
+    50 строк — потолок выпадающего списка, дальше добирается по мере ввода.
+    """
+    items, _total = await phonebook.search(q, None, 1, 50)
+    return [EmployeeShort.model_validate(employee) for employee in items]
 
 
 @router.get(
