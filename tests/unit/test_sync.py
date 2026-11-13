@@ -423,6 +423,30 @@ class TestEmployeeSync:
         assert existing.email == "petrov@corp.local"
         assert existing.messenger == "wa:+79001302020"
 
+    async def test_manual_names_are_not_overwritten_by_ad(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Закреплённое ФИО переживает проход каталога (галочка «Не обновлять из AD»)."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        existing = await employee_factory(username="petrov")
+        existing.manual_fields = ["first_name", "last_name"]
+        directory.users = [
+            ldap_user(username="petrov", first_name="Peter", last_name="Petrov")
+        ]
+
+        result = await sync_service.sync_all()
+
+        # AD прислал другие ФИО, но закрепление их не перезаписало; остальные
+        # поля синхронизация продолжает обновлять.
+        assert result.updated == 1
+        assert existing.first_name == "Ivan"
+        assert existing.last_name == "Ivanov"
+        assert existing.department == "Бухгалтерия"
+
     async def test_reads_the_whole_directory_in_one_query(
         self,
         sync_service: EmployeeSyncService,

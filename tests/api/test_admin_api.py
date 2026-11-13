@@ -949,6 +949,45 @@ class TestAdminEmployees:
         stored = await session.get(Employee, person.id)
         assert stored is not None and stored.phone == "3081"
 
+    async def test_admin_can_edit_name_and_department(
+        self, client: AsyncClient, admin, employee_factory
+    ) -> None:
+        """ФИО и отдел редактируются в карточке и закрепляются от AD."""
+        person = await employee_factory(
+            username="petrov", first_name="Пётр", last_name="Петров", department="ИТ"
+        )
+
+        response = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"first_name": "Мария", "last_name": "Петрова", "department": "Кадры"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["first_name"] == "Мария"
+        assert payload["last_name"] == "Петрова"
+        assert payload["department"] == "Кадры"
+        assert payload["manual_fields"] == ["department", "first_name", "last_name"]
+
+    async def test_unchanged_value_still_pins_the_field(
+        self, client: AsyncClient, admin, employee_factory
+    ) -> None:
+        """Галочка «Не обновлять из AD»: присланное без изменения значение
+        закрепляет поле в ``manual_fields`` — это её серверный контракт."""
+        person = await employee_factory(username="petrov", first_name="Пётр")
+
+        response = await client.patch(
+            f"/api/admin/employees/{person.id}",
+            headers=bearer(as_staff(admin)),
+            json={"first_name": "Пётр"},
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["first_name"] == "Пётр"
+        assert payload["manual_fields"] == ["first_name"]
+
     async def test_employee_edit_validation(
         self, client: AsyncClient, admin, employee_factory
     ) -> None:

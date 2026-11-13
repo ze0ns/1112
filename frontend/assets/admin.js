@@ -810,6 +810,18 @@ var Admin = (function () {
       return node;
     }
 
+    // ФИО и отдел по умолчанию из AD; правка закрепляется в manual_fields,
+    // галочка «Не обновлять из AD» ниже закрепляет их даже без изменения.
+    var lastName = inputOf(100, employee.last_name);
+    form.appendChild(labeledInput("Фамилия", lastName));
+
+    var firstName = inputOf(100, employee.first_name);
+    form.appendChild(labeledInput("Имя", firstName));
+
+    var department = inputOf(255, employee.department);
+    form.appendChild(labeledInput("Отдел", department,
+      "Группа справа в публичном справочнике; по умолчанию из AD"));
+
     var position = inputOf(150, employee.position);
     form.appendChild(labeledInput("Должность", position));
 
@@ -842,6 +854,19 @@ var Admin = (function () {
     note.maxLength = 500;
     note.value = employee.note || "";
     form.appendChild(labeledInput("Заметка", note, "показывается в карточке справочника"));
+
+    // Закрепление от AD: галочка отправляет ФИО и отдел даже без изменения
+    // значений — сервер записывает их в manual_fields. Снять закрепление —
+    // кнопка «Сбросить ручные поля» ниже.
+    var pinFromAd = tag("input", "");
+    pinFromAd.type = "checkbox";
+    var pinLabel = tag("label", "md:col-span-2 text-sm");
+    pinLabel.appendChild(pinFromAd);
+    pinLabel.appendChild(tag("span", "inline-block ml-1 align-middle text-slate-600",
+      "Не обновлять из AD"));
+    pinLabel.appendChild(tag("span", "block text-xs text-slate-400 mt-0.5",
+      "Закрепит ФИО и отдел: синхронизация с каталогом их не перезапишет; снять закрепление — «Сбросить ручные поля»"));
+    form.appendChild(pinLabel);
 
     var actions = tag("div", "flex flex-wrap gap-2 md:col-span-2");
     var save = submitButton("Сохранить", "px-3 py-1.5 rounded bg-blue-700 text-white text-sm");
@@ -881,6 +906,9 @@ var Admin = (function () {
       event.preventDefault();
 
       var next = {
+        first_name: (firstName.value || "").trim(),
+        last_name: (lastName.value || "").trim(),
+        department: blankToNull(department.value),
         position: blankToNull(position.value),
         email: blankToNull(email.value),
         phone: blankToNull(phone.value),
@@ -890,6 +918,10 @@ var Admin = (function () {
         note: blankToNull(note.value),
         sort_order: 0
       };
+      if (!next.first_name || !next.last_name) {
+        notice("Фамилия и имя не могут быть пустыми", "error");
+        return;
+      }
       var rawOrder = order.value.trim();
       if (rawOrder) {
         var parsed = Number(rawOrder);
@@ -902,10 +934,13 @@ var Admin = (function () {
 
       // Отправляем только изменённое: сервер закрепляет присланные поля
       // (manual_fields), и лишний ключ навсегда отключил бы синхронизацию
-      // этого поля из AD.
+      // этого поля из AD. Галочка «Не обновлять из AD» отправляет ФИО и
+      // отдел даже без изменения значений, чтобы закрепить их от каталога.
+      var pinnedFromAd = ["first_name", "last_name", "department"];
       var payload = {};
       Object.keys(next).forEach(function (key) {
-        if (next[key] !== employee[key]) {
+        if (next[key] !== employee[key] ||
+            (pinFromAd.checked && pinnedFromAd.indexOf(key) >= 0)) {
           payload[key] = next[key];
         }
       });

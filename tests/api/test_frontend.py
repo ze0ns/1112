@@ -622,6 +622,23 @@ class TestAdminPages:
         assert 'Api.patchJson("/admin/users/"' in script
         assert 'Api.get("/admin/employees?' in script
 
+    def test_employee_editor_edits_name_department_and_pins_from_ad(
+        self, script: str
+    ) -> None:
+        """Карточка сотрудника: ФИО и отдел редактируются; галочка закрепляет их от AD."""
+        editor = (
+            script.split("function renderEmployeeEditor", 1)[1]
+            .split("function loadEmployees", 1)[0]
+        )
+        assert 'labeledInput("Фамилия"' in editor
+        assert 'labeledInput("Имя"' in editor
+        assert 'labeledInput("Отдел"' in editor
+        # Галочка «Не обновлять из AD» отправляет ФИО и отдел даже без
+        # изменения значений — сервер закрепляет их в manual_fields.
+        assert '"Не обновлять из AD"' in editor
+        assert "pinFromAd.checked" in editor
+        assert '["first_name", "last_name", "department"]' in editor
+
     def test_only_admin_can_use_the_page(self, script: str) -> None:
         assert 'me.role !== "admin"' in script
         assert "Эта страница доступна только администратору" in script
