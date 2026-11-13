@@ -764,3 +764,17 @@ class TestPublicPhonebookPage:
         html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
 
         assert 'href="/workspace/admin"' in html
+
+    def test_phonebook_links_on_applicant_and_engineer_screens(self) -> None:
+        """Кнопка перехода на экранах без авторизации, заявителя и инженера.
+
+        Публичная страница ``/`` — это и экран без авторизации (затвор),
+        и экран инициатора после входа; ссылка одна в шапке. У инженера в
+        рабочем месте оба справочника: внутренний (узлы) и публичный.
+        """
+        applicant = (FRONTEND / "index.html").read_text(encoding="utf-8")
+        pool = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+
+        assert 'href="/phonebook"' in applicant
+        assert 'href="/workspace/phonebook"' in pool
+        assert 'href="/phonebook"' in pool
