@@ -818,6 +818,10 @@ var Admin = (function () {
     var firstName = inputOf(100, employee.first_name);
     form.appendChild(labeledInput("Имя", firstName));
 
+    // Отчество необязательное; пустое значение — просто "" (колонка NOT NULL).
+    var middleName = inputOf(100, employee.middle_name);
+    form.appendChild(labeledInput("Отчество", middleName));
+
     var department = inputOf(255, employee.department);
     form.appendChild(labeledInput("Отдел", department,
       "Группа справа в публичном справочнике; по умолчанию из AD"));
@@ -908,6 +912,7 @@ var Admin = (function () {
       var next = {
         first_name: (firstName.value || "").trim(),
         last_name: (lastName.value || "").trim(),
+        middle_name: (middleName.value || "").trim(),
         department: blankToNull(department.value),
         position: blankToNull(position.value),
         email: blankToNull(email.value),
@@ -936,7 +941,7 @@ var Admin = (function () {
       // (manual_fields), и лишний ключ навсегда отключил бы синхронизацию
       // этого поля из AD. Галочка «Не обновлять из AD» отправляет ФИО и
       // отдел даже без изменения значений, чтобы закрепить их от каталога.
-      var pinnedFromAd = ["first_name", "last_name", "department"];
+      var pinnedFromAd = ["first_name", "last_name", "middle_name", "department"];
       var payload = {};
       Object.keys(next).forEach(function (key) {
         if (next[key] !== employee[key] ||

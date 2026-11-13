@@ -29,6 +29,7 @@ PAGE_SIZE = 500
 SEARCH_ATTRIBUTES: tuple[str, ...] = (
     "sAMAccountName",
     "mail",
+    "cn",
     "givenName",
     "sn",
     "department",
@@ -72,6 +73,8 @@ class LDAPUser:
     email: str | None = None
     first_name: str = ""
     last_name: str = ""
+    #: Отчество: только из ``cn``; если запись не «Фамилия Имя Отчество» — "".
+    middle_name: str = ""
     department: str | None = None
     position: str | None = None
     phone: str | None = None
@@ -95,6 +98,21 @@ def first_value(raw: Any) -> str | None:
 
 def _attribute_or_first(attributes: Mapping[str, Any], name: str) -> str | None:
     return first_value(_attribute(attributes, name))
+
+
+def split_cn(cn: str | None) -> tuple[str, str, str] | None:
+    """Разобрать AD ``cn`` на (фамилия, имя, отчество).
+
+    Конвенция каталога — «Фамилия Имя Отчество», ровно три слова. Любая
+    другая форма не разбивается: вызывающий остаётся на ``sn``/``givenName``,
+    а отчество остаётся пустым.
+    """
+    if not cn:
+        return None
+    parts = cn.split()
+    if len(parts) != 3:
+        return None
+    return parts[0], parts[1], parts[2]
 
 
 def is_account_active(raw_uac: Any) -> bool:
@@ -136,13 +154,21 @@ def to_ldap_user(entry: Mapping[str, Any]) -> LDAPUser | None:
     username = first_value(_attribute(attributes, "sAMAccountName"))
     if not username:
         return None
+    # ФИО берём из ``cn`` — это полное имя в записи каталога; ``sn`` и
+    # ``givenName`` остаются запаской на случай, если ``cn`` не разбивается.
+    cn_parts = split_cn(_attribute_or_first(attributes, "cn"))
     return LDAPUser(
         # Реестр хранит sAMAccountName в нижнем регистре: UNIQUE-индекс иначе
         # даст две записи на «Ivanov» и «ivanov».
         username=username.lower(),
         email=_attribute_or_first(attributes, "mail"),
-        first_name=_attribute_or_first(attributes, "givenName") or "",
-        last_name=_attribute_or_first(attributes, "sn") or "",
+        first_name=(
+            cn_parts[1] if cn_parts else (_attribute_or_first(attributes, "givenName") or "")
+        ),
+        last_name=(
+            cn_parts[0] if cn_parts else (_attribute_or_first(attributes, "sn") or "")
+        ),
+        middle_name=cn_parts[2] if cn_parts else "",
         department=_attribute_or_first(attributes, "department"),
         position=_attribute_or_first(attributes, "title"),
         phone=_attribute_or_first(attributes, "telephoneNumber"),

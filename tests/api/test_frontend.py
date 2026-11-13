@@ -632,12 +632,13 @@ class TestAdminPages:
         )
         assert 'labeledInput("Фамилия"' in editor
         assert 'labeledInput("Имя"' in editor
+        assert 'labeledInput("Отчество"' in editor
         assert 'labeledInput("Отдел"' in editor
         # Галочка «Не обновлять из AD» отправляет ФИО и отдел даже без
         # изменения значений — сервер закрепляет их в manual_fields.
         assert '"Не обновлять из AD"' in editor
         assert "pinFromAd.checked" in editor
-        assert '["first_name", "last_name", "department"]' in editor
+        assert '["first_name", "last_name", "middle_name", "department"]' in editor
 
     def test_only_admin_can_use_the_page(self, script: str) -> None:
         assert 'me.role !== "admin"' in script

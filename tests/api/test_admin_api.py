@@ -888,6 +888,7 @@ class TestAdminEmployees:
             "username",
             "first_name",
             "last_name",
+            "middle_name",
             "display_name",
             "email",
             "department",

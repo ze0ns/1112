@@ -272,9 +272,16 @@ async def test_initiators_lists_active_employees_only(
     assert inactive.username not in usernames
     assert service.username not in usernames
 
-    # Контракт EmployeeShort: четыре поля плюс computed display_name.
+    # Контракт EmployeeShort: пять полей плюс computed display_name.
     active_item = next(item for item in items if item["username"] == active.username)
-    assert set(active_item) == {"id", "username", "first_name", "last_name", "display_name"}
+    assert set(active_item) == {
+        "id",
+        "username",
+        "first_name",
+        "last_name",
+        "middle_name",
+        "display_name",
+    }
     assert active_item["display_name"] == "Смирнова Анна"
 
 

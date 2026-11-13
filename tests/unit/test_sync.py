@@ -447,6 +447,36 @@ class TestEmployeeSync:
         assert existing.last_name == "Ivanov"
         assert existing.department == "Бухгалтерия"
 
+    async def test_middle_name_from_cn_and_pinning(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Отчество из ``cn`` попадает в карточку; закрепление переживает проход."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        pinned = await employee_factory(username="petrov")
+        pinned.manual_fields = ["middle_name"]
+        directory.users = [
+            ldap_user(username="ivanov", middle_name="Иванович"),
+            ldap_user(
+                username="petrov",
+                first_name="Peter",
+                last_name="Petrov",
+                middle_name="Петрович",
+            ),
+        ]
+
+        result = await sync_service.sync_all()
+
+        # Новый сотрудник получил отчество из cn; закреплённое не перезаписано.
+        assert result.created == 1 and result.updated == 1
+        created = await EmployeeRepository(session).get_by_username("ivanov")
+        assert created is not None and created.middle_name == "Иванович"
+        # AD прислал «Петрович», но поле закреплено — пустое, как было.
+        assert pinned.middle_name == ""
+
     async def test_reads_the_whole_directory_in_one_query(
         self,
         sync_service: EmployeeSyncService,

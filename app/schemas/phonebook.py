@@ -60,6 +60,7 @@ class PublicEntry(BaseModel):
     id: UUID
     first_name: str
     last_name: str
+    middle_name: str
     department: str | None = None
     position: str | None = None
     phone: str | None = None
@@ -68,7 +69,7 @@ class PublicEntry(BaseModel):
     note: str | None = None
     messenger: str | None = None
 
-    @field_validator("first_name", "last_name", mode="before")
+    @field_validator("first_name", "last_name", "middle_name", mode="before")
     @classmethod
     def _blank_names(cls, value: object) -> str:
         return _none_to_blank(value)
@@ -84,8 +85,10 @@ class PublicEntry(BaseModel):
     @computed_field
     @property
     def display_name(self) -> str:
-        """«Фамилия Имя», как принято в русских интерфейсах."""
-        return " ".join(part for part in (self.last_name, self.first_name) if part)
+        """«Фамилия Имя Отчество», как принято в русских интерфейсах."""
+        return " ".join(
+            part for part in (self.last_name, self.first_name, self.middle_name) if part
+        )
 
 
 class NodeCreate(BaseModel):

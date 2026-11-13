@@ -29,7 +29,9 @@ INVALID_CREDENTIALS = "Неверный логин или пароль"
 
 def principal_for_employee(employee: Employee) -> Principal:
     """SSO-субъект. Роль всегда ``employee``: прав staff из AD-токена не бывает."""
-    display = " ".join(part for part in (employee.last_name, employee.first_name) if part)
+    display = " ".join(
+        part for part in (employee.last_name, employee.first_name, employee.middle_name) if part
+    )
     return Principal(
         id=employee.id,
         kind="employee",
@@ -104,6 +106,7 @@ class AuthService:
                 email=found.email,
                 first_name=found.first_name,
                 last_name=found.last_name,
+                middle_name=found.middle_name,
                 department=found.department,
                 phone=found.phone,
                 is_active=found.is_active,

@@ -133,7 +133,9 @@ class PhonebookFeedbackService:
                 # Кнопка «сообщить об ошибке» на карточке: инженеру нужно знать,
                 # о какой записи речь, без попыток угадать по тексту сообщения.
                 name = " ".join(
-                    part for part in (card.last_name, card.first_name) if part
+                    part
+                    for part in (card.last_name, card.first_name, card.middle_name)
+                    if part
                 ) or card.username
                 lines.append(
                     f"Карточка: {name}, "

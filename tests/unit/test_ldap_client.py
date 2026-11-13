@@ -23,6 +23,7 @@ from app.infrastructure.ldap.client import (
     LDAPConfigData,
     build_lookup_filter,
     is_account_active,
+    split_cn,
     to_ldap_user,
 )
 
@@ -322,6 +323,50 @@ class TestAttributeMapping:
     def test_to_ldap_user_is_pure(self) -> None:
         assert to_ldap_user({"type": "searchResRef", "attributes": {}}) is None
         assert to_ldap_user(entry("ghost", userAccountControl=514)).is_active is False
+
+    def test_cn_three_words_wins_over_sn_and_given(self, install, config: LDAPConfigData) -> None:
+        """cn «Фамилия Имя Отчество» побеждает sn/givenName; отчество — только из cn."""
+        install(
+            FakeLdap3(
+                entries=[
+                    entry(
+                        "PETROV",
+                        mail=["p@corp.local"],
+                        cn="Петров Пётр Петрович",
+                        givenName="Peter",
+                        sn="Petrov",
+                    )
+                ]
+            )
+        )
+        user = LDAPClient(config).fetch_all()[0]
+
+        assert user.first_name == "Пётр"
+        assert user.last_name == "Петров"
+        assert user.middle_name == "Петрович"
+
+    def test_cn_without_three_words_falls_back(self, install, config: LDAPConfigData) -> None:
+        """cn не на три слова — остаёмся на sn/givenName, отчество пустое."""
+        install(
+            FakeLdap3(
+                entries=[entry("ivanov", cn="Иванов Иван", givenName="Иван", sn="Иванов")]
+            )
+        )
+        user = LDAPClient(config).fetch_all()[0]
+
+        assert user.first_name == "Иван" and user.last_name == "Иванов"
+        assert user.middle_name == ""
+
+
+class TestSplitCn:
+    def test_exactly_three_words(self) -> None:
+        assert split_cn("Петров Пётр Петрович") == ("Петров", "Пётр", "Петрович")
+
+    @pytest.mark.parametrize(
+        "cn", [None, "", "  ", "Петров", "Петров Пётр", "Петров Пётр Петрович Иванович"]
+    )
+    def test_not_three_words_is_none(self, cn: str | None) -> None:
+        assert split_cn(cn) is None
 
 
 class TestFailureHandling:

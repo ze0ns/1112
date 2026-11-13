@@ -48,6 +48,11 @@ class Employee(UUIDPrimaryKeyMixin, Base):
     last_name: Mapped[str] = mapped_column(
         String(100), nullable=False, default="", server_default=""
     )
+    #: Отчество. В AD живёт в ``cn`` («Фамилия Имя Отчество»); если запись не
+    #: разбивается на три слова — пустое, как у большинства сотрудников.
+    middle_name: Mapped[str] = mapped_column(
+        String(100), nullable=False, default="", server_default=""
+    )
     department: Mapped[str | None] = mapped_column(String(255))
     position: Mapped[str | None] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(50))

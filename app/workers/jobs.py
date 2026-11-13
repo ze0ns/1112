@@ -51,9 +51,9 @@ def _excerpt(body: str) -> str:
     return text if len(text) <= EXCERPT_LENGTH else text[:EXCERPT_LENGTH] + "…"
 
 
-def person_name(first: str, last: str, fallback: str) -> str:
-    """«Фамилия Имя», как в интерфейсе; если пусто — резервное значение."""
-    name = " ".join(part for part in (last, first) if part)
+def person_name(first: str, last: str, middle: str, fallback: str) -> str:
+    """«Фамилия Имя Отчество», как в интерфейсе; если пусто — резервное значение."""
+    name = " ".join(part for part in (last, first, middle) if part)
     return name or fallback
 
 
@@ -68,7 +68,9 @@ def created_mail(ticket: Ticket, recipient: str) -> Mail:
                 f"Создана заявка «{ticket.subject}».",
                 "",
                 f"Категория: {ticket.category.name}",
-                f"Автор: {person_name(author.first_name, author.last_name, author.username)}",
+                f"Автор: {person_name(
+                    author.first_name, author.last_name, author.middle_name, author.username
+                )}",
                 f"E-mail автора: {author.email or '—'}",
                 f"Подразделение: {author.department or '—'}",
                 f"Телефон: {author.phone or '—'}",
@@ -147,7 +149,9 @@ def _staff_email(user: User | None) -> str:
 def _employee_label(employee: Employee | None) -> str:
     if employee is None:
         return "сотрудник"
-    return person_name(employee.first_name, employee.last_name, employee.username)
+    return person_name(
+        employee.first_name, employee.last_name, employee.middle_name, employee.username
+    )
 
 
 # -- служебное ------------------------------------------------------------

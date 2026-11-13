@@ -68,7 +68,7 @@ var Directory = (function () {
   }
 
   function displayName(entry) {
-    var name = [entry.last_name, entry.first_name].filter(Boolean).join(" ");
+    var name = [entry.last_name, entry.first_name, entry.middle_name].filter(Boolean).join(" ");
     return name || entry.id;
   }
 

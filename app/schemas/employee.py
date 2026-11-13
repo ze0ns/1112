@@ -28,8 +28,9 @@ class EmployeeShort(BaseModel):
     username: str
     first_name: str
     last_name: str
+    middle_name: str
 
-    @field_validator("first_name", "last_name", mode="before")
+    @field_validator("first_name", "last_name", "middle_name", mode="before")
     @classmethod
     def _blank_names(cls, value: object) -> str:
         return _none_to_blank(value)
@@ -37,8 +38,10 @@ class EmployeeShort(BaseModel):
     @computed_field
     @property
     def display_name(self) -> str:
-        """«Фамилия Имя», как принято в русских интерфейсах; иначе логин."""
-        name = " ".join(part for part in (self.last_name, self.first_name) if part)
+        """«Фамилия Имя Отчество», как принято в русских интерфейсах; иначе логин."""
+        name = " ".join(
+            part for part in (self.last_name, self.first_name, self.middle_name) if part
+        )
         return name or self.username
 
 
@@ -91,6 +94,8 @@ class EmployeeUpdate(BaseModel):
 
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
+    #: Отчество — необязательное: пустая строка (и null в JSON) очищают поле.
+    middle_name: str | None = Field(default=None, max_length=100)
     email: str | None = Field(default=None, max_length=255)
     department: str | None = Field(default=None, max_length=255)
     position: str | None = Field(default=None, max_length=150)
@@ -117,6 +122,14 @@ class EmployeeUpdate(BaseModel):
         if not cleaned:
             raise ValueError("Имя не может быть пустым")
         return cleaned
+
+    @field_validator("middle_name")
+    @classmethod
+    def _strip_middle(cls, value: str | None) -> str:
+        """Отчество необязательное: null или пустая строка — очистить поле."""
+        if value is None:
+            return ""
+        return value.strip()
 
     @field_validator("email")
     @classmethod
