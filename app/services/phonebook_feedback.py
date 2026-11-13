@@ -23,7 +23,11 @@ from app.core.logging import get_logger
 from app.infrastructure.db.models import Category, Employee, Ticket
 from app.infrastructure.repositories.categories import CategoryRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
-from app.schemas.phonebook import FeedbackCreate
+from app.schemas.phonebook import (
+    NO_DEPARTMENT_NAME,
+    NO_ORGANIZATION_NAME,
+    FeedbackCreate,
+)
 from app.schemas.ticket import TicketCreate
 from app.services.tickets.creation import TicketCreationService
 
@@ -58,7 +62,7 @@ class PhonebookFeedbackService:
             employee.id,
             TicketCreate(
                 subject=SUBJECT,
-                description=self._compose(payload),
+                description=await self._compose(payload),
                 category_id=category.id,
             ),
         )
@@ -118,12 +122,25 @@ class PhonebookFeedbackService:
                 headers={"Retry-After": str(FEEDBACK_WINDOW.seconds)},
             )
 
-    @staticmethod
-    def _compose(payload: FeedbackCreate) -> str:
+    async def _compose(self, payload: FeedbackCreate) -> str:
         lines = [
             "Сообщение из формы обратной связи на странице телефонного справочника.",
             "",
         ]
+        if payload.card_id is not None:
+            card = await EmployeeRepository(self._session).get_by_id(payload.card_id)
+            if card is not None:
+                # Кнопка «сообщить об ошибке» на карточке: инженеру нужно знать,
+                # о какой записи речь, без попыток угадать по тексту сообщения.
+                name = " ".join(
+                    part for part in (card.last_name, card.first_name) if part
+                ) or card.username
+                lines.append(
+                    f"Карточка: {name}, "
+                    f"отдел: {card.department or NO_DEPARTMENT_NAME}, "
+                    f"организация: {card.organization or NO_ORGANIZATION_NAME}"
+                )
+                lines.append("")
         if payload.name:
             lines.append(f"Имя: {payload.name}")
         if payload.contact:

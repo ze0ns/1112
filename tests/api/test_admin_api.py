@@ -900,6 +900,8 @@ class TestAdminEmployees:
             "last_synced_at",
             "manual_fields",
             "node_id",
+            "organization",
+            "sort_order",
         }
 
     async def test_admin_can_edit_employee_card_and_pin_fields(

@@ -5,7 +5,13 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, true
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    true,
+)
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,9 +30,18 @@ class Employee(UUIDPrimaryKeyMixin, Base):
     """
 
     __tablename__ = "employees"
+    __table_args__ = (
+        # Разделы и группы публичного справочника собираются из полей
+        # карточки, поэтому выборки всегда идут по активным записям.
+        Index("ix_employees_org_active", "organization", "is_active"),
+        Index("ix_employees_dept_active", "department", "is_active"),
+    )
 
     username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(255), index=True)
+    #: Организация (AD-атрибут ``company``) — верхний уровень публичного
+    #: справочника: разделы-вкладки собираются из её различных значений.
+    organization: Mapped[str | None] = mapped_column(String(255))
     first_name: Mapped[str] = mapped_column(
         String(100), nullable=False, default="", server_default=""
     )

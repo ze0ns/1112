@@ -1,34 +1,41 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Телефонный справочник — 1112.ptgs.ru</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<link rel="icon" href="data:,">
-<style>
-  @media print {
-    .no-print { display: none !important; }
-    body { background: #fff !important; }
-    main { max-width: none !important; padding: 0 !important; }
-    #entries-panel { box-shadow: none !important; padding: 0 !important; }
-    .entry-card { break-inside: avoid; border-color: #cbd5e1 !important; }
-    a { color: inherit !important; text-decoration: none !important; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Телефонный справочник — 1112.ptgs.ru</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="icon" href="data:,">
+  <style>
+    /* Печать: только правая колонка — шапка раздела и карточки. */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+      main { max-width: none !important; padding: 0 !important; }
+      #page-grid { display: block !important; }
+      #org-header { break-inside: avoid; border-color: #cbd5e1 !important; }
+      .person-card { break-inside: avoid; border-color: #cbd5e1 !important; box-shadow: none !important; }
+      .group-block { break-inside: avoid-page; }
+      a { color: inherit !important; text-decoration: none !important; }
+    }
+  </style>
 </head>
-<body class="min-h-screen bg-slate-100 text-slate-900" data-page="helpdesk-phonebook" data-token-key="phonebook_admin_token">
+<body class="min-h-screen bg-slate-100 text-slate-900" data-page="helpdesk-phonebook">
 <header class="bg-slate-900 text-slate-50 no-print">
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-lg font-semibold">Телефонный справочник</h1>
-    <p class="text-sm text-slate-300">Организация · 1112.ptgs.ru</p>
+    <form id="search-form" class="flex-1 min-w-[18rem] max-w-xl" role="search">
+      <input id="search" type="search" autocomplete="off" maxlength="100"
+             class="w-full rounded border border-slate-600 bg-slate-800 text-slate-50 placeholder:text-slate-400 px-3 py-2 focus:bg-white focus:text-slate-900"
+             placeholder="примеры: мария иванова, секретарь, 2039">
+    </form>
     <div class="ml-auto flex items-center gap-2 text-sm">
       <button id="feedback-open" type="button"
               class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Обратная связь</button>
-      <button id="admin-toggle" type="button"
-              class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Админ</button>
       <button id="print" type="button"
               class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Печать</button>
+      <a id="admin-link" href="/workspace/admin"
+         class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Админ</a>
     </div>
   </div>
 </header>
@@ -36,72 +43,28 @@
 <main class="max-w-7xl mx-auto px-4 py-6 space-y-4">
   <p id="notice" role="status" aria-live="polite" class="hidden text-sm no-print"></p>
 
-  <!-- Панель администратора: видна после входа по токену. -->
-  <div id="admin-bar" class="hidden rounded-lg border border-indigo-300 bg-indigo-50 p-3 no-print">
-    <div class="flex flex-wrap items-center gap-2 text-sm">
-      <span id="admin-who" class="font-medium text-indigo-900"></span>
-      <button data-admin="add-node" type="button"
-              class="px-2 py-1 rounded border border-indigo-300 bg-white hover:bg-indigo-100">Добавить узел</button>
-      <button data-admin="rename" type="button" disabled
-              class="px-2 py-1 rounded border border-indigo-300 bg-white hover:bg-indigo-100 disabled:opacity-40">Переименовать</button>
-      <button data-admin="move" type="button" disabled
-              class="px-2 py-1 rounded border border-indigo-300 bg-white hover:bg-indigo-100 disabled:opacity-40">Перенести</button>
-      <button data-admin="delete" type="button" disabled
-              class="px-2 py-1 rounded border border-red-300 bg-white text-red-700 hover:bg-red-50 disabled:opacity-40">Удалить узел</button>
-      <span class="ml-auto flex items-center gap-2">
-        <span id="admin-hint" class="text-xs text-indigo-700"></span>
-        <button data-admin="logout" type="button"
-                class="px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50">Выйти</button>
-      </span>
-    </div>
-  </div>
-
-  <div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-    <aside id="tree-panel" class="hidden bg-white rounded-lg shadow p-4 self-start no-print">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="font-semibold text-sm">Структура</h2>
-        <button id="tree-reset" type="button"
-                class="text-xs px-2 py-1 rounded border border-slate-300 hover:bg-slate-50">Все</button>
-      </div>
-      <p id="tree-loading" class="hidden text-xs text-slate-400 mt-2">Загрузка…</p>
-      <ul id="node-tree" class="mt-2 text-sm space-y-0.5"></ul>
-      <p id="tree-empty" class="hidden text-xs text-slate-500 mt-2">Структура ещё не заполнена.</p>
+  <div id="page-grid" class="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <!-- Вкладки разделов: значения поля «организация» -->
+    <aside id="sections-panel" class="bg-white rounded-lg shadow p-3 self-start no-print lg:sticky lg:top-4">
+      <h2 class="font-semibold text-sm px-2 pb-2">Разделы</h2>
+      <p id="sections-loading" class="hidden text-xs text-slate-400 px-2">Загрузка…</p>
+      <nav id="sections-nav" class="flex flex-col gap-0.5" aria-label="Разделы справочника"></nav>
+      <p id="sections-empty" class="hidden text-xs text-slate-500 px-2 mt-2">Разделов пока нет.</p>
     </aside>
 
-    <section id="entries-panel" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
-      <!-- Поиск закреплён: в длинном справочнике фильтр всегда под рукой. -->
-      <div class="sticky top-0 z-20 -mx-4 px-4 pt-1 pb-3 bg-white/95 backdrop-blur border-b border-slate-100 no-print">
-        <form id="search-form" class="flex flex-wrap items-end gap-3" role="search">
-          <label class="text-sm flex-1 min-w-[16rem]">
-            <span class="text-slate-600">Поиск</span>
-            <input id="search" type="search" autocomplete="off" maxlength="100" autofocus
-                   class="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-                   placeholder="Фамилия, должность, телефон, отдел или e-mail">
-          </label>
-          <button id="reset" type="button"
-                  class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">Сбросить</button>
-        </form>
+    <!-- Страница раздела: шапка + группы по отделам; либо результаты поиска -->
+    <section id="page-panel" class="space-y-4">
+      <div id="search-summary" class="hidden text-sm text-slate-600"></div>
 
-        <div class="flex flex-wrap items-center gap-3 text-sm text-slate-600 pt-2">
-          <span id="summary" role="status" aria-live="polite"></span>
-          <span id="loading" class="hidden text-slate-400">Загрузка…</span>
-          <div class="ml-auto flex items-center gap-2">
-            <button id="prev" type="button"
-                    class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
-            <span id="page-info" class="text-slate-600"></span>
-            <button id="next" type="button"
-                    class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
-          </div>
-        </div>
-      </div>
+      <div id="org-header"
+           class="hidden rounded-lg border border-slate-200 bg-white shadow-sm p-4 flex flex-wrap items-center gap-4"></div>
 
-      <!-- Контакты выбранного узла (филиал/отдел). -->
-      <div id="node-card" class="hidden rounded border border-slate-200 bg-slate-50 p-3 text-sm"></div>
+      <div id="groups" class="space-y-6"></div>
+      <div id="search-results" class="hidden grid gap-3 sm:grid-cols-2 xl:grid-cols-3"></div>
 
-      <div id="results" class="space-y-3"></div>
-
+      <p id="loading" class="hidden text-sm text-slate-400">Загрузка…</p>
       <p id="empty" class="hidden text-sm text-slate-500 py-6 text-center">
-        Никого не нашли. Измените запрос или выберите другой отдел.
+        Ничего не найдено. Измените запрос или выберите другой раздел.
       </p>
     </section>
   </div>
@@ -112,7 +75,8 @@
   </p>
 </main>
 
-<!-- Обратная связь: форма без авторизации, уходит в Helpdesk как заявка. -->
+<!-- Обратная связь: форма без авторизации, уходит в Helpdesk как заявка.
+     Кнопка «сообщить об ошибке» на карточке открывает её с привязкой к записи. -->
 <dialog id="feedback-dialog" class="w-full max-w-lg rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
   <form id="feedback-form" class="p-5 space-y-3" novalidate>
     <div>
@@ -120,6 +84,7 @@
       <p class="text-xs text-slate-500 mt-1">
         Сообщите об устаревших данных или предложите изменение — заявка попадёт в ИТ-отдел.
       </p>
+      <p id="fb-context" class="hidden mt-2 text-xs rounded bg-slate-100 border border-slate-200 px-2 py-1 text-slate-700"></p>
     </div>
     <div class="grid gap-3 sm:grid-cols-2">
       <label class="block text-sm">
@@ -147,98 +112,7 @@
   </form>
 </dialog>
 
-<!-- Вход администратора: локальная форма ИТ-отдела, токен хранится в localStorage. -->
-<dialog id="admin-dialog" class="w-full max-w-sm rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
-  <form id="admin-form" class="p-5 space-y-3" novalidate>
-    <h2 class="font-semibold">Вход администратора</h2>
-    <label class="block text-sm">
-      <span class="text-slate-600">Логин</span>
-      <input id="admin-login" required maxlength="100"
-             class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-    </label>
-    <label class="block text-sm">
-      <span class="text-slate-600">Пароль</span>
-      <input id="admin-password" type="password" required maxlength="100"
-             class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-    </label>
-    <p id="admin-error" class="text-sm text-red-700"></p>
-    <div class="flex items-center gap-2 pt-2 border-t border-slate-200">
-      <button type="submit" class="px-4 py-2 rounded bg-indigo-700 text-white hover:bg-indigo-800 disabled:opacity-50">Войти</button>
-      <button id="admin-cancel" type="button"
-              class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">Отмена</button>
-    </div>
-  </form>
-</dialog>
-
-<!-- Создание узла структуры (админ). -->
-<dialog id="add-dialog" class="w-full max-w-md rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
-  <form id="add-form" class="p-5 space-y-3" novalidate>
-    <h2 class="font-semibold">Новый узел</h2>
-    <label class="block text-sm">
-      <span class="text-slate-600">Тип</span>
-      <select id="add-type" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-        <option value="branch">Филиал (корень)</option>
-        <option value="department" selected>Подразделение</option>
-      </select>
-    </label>
-    <div id="add-parent-wrap">
-      <label class="block text-sm">
-        <span class="text-slate-600">Родительский узел</span>
-        <select id="add-parent" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"></select>
-      </label>
-    </div>
-    <label class="block text-sm">
-      <span class="text-slate-600">Имя</span>
-      <input id="add-name" required maxlength="255" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-    </label>
-    <div class="grid gap-3 sm:grid-cols-2">
-      <label class="block text-sm">
-        <span class="text-slate-600">Телефон</span>
-        <input id="add-phone" maxlength="50" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-      </label>
-      <label class="block text-sm">
-        <span class="text-slate-600">E-mail</span>
-        <input id="add-email" maxlength="255" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-      </label>
-    </div>
-    <label class="block text-sm">
-      <span class="text-slate-600">Сайт</span>
-      <input id="add-site" maxlength="255" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-    </label>
-    <label class="block text-sm">
-      <span class="text-slate-600">Адрес</span>
-      <input id="add-address" maxlength="500" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
-    </label>
-    <div class="flex items-center gap-2 pt-2 border-t border-slate-200">
-      <button type="submit" class="px-4 py-2 rounded bg-indigo-700 text-white hover:bg-indigo-800 disabled:opacity-50">Создать</button>
-      <button id="add-cancel" type="button" class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">Отмена</button>
-    </div>
-  </form>
-</dialog>
-
-<!-- Перенос узла (админ). -->
-<dialog id="move-dialog" class="w-full max-w-sm rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
-  <form id="move-form" class="p-5 space-y-3" novalidate>
-    <h2 class="font-semibold">Перенести узел</h2>
-    <label class="block text-sm">
-      <span class="text-slate-600">Новый родитель</span>
-      <select id="move-parent" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"></select>
-    </label>
-    <div class="flex items-center gap-2 pt-2 border-t border-slate-200">
-      <button type="submit" class="px-4 py-2 rounded bg-indigo-700 text-white hover:bg-indigo-800 disabled:opacity-50">Перенести</button>
-      <button id="move-cancel" type="button" class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">Отмена</button>
-    </div>
-  </form>
-</dialog>
-
 <script src="/assets/api.js"></script>
 <script src="/assets/directory.js"></script>
-<script>
-  // Отмена в диалоге создания узла.
-  document.getElementById("add-cancel").addEventListener("click", function () {
-    var dialog = document.getElementById("add-dialog");
-    if (dialog.open) { dialog.close(); }
-  });
-</script>
 </body>
 </html>

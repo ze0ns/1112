@@ -13,14 +13,17 @@ var Admin = (function () {
   "use strict";
 
   var PAGE_SIZE = 20;
-  var TABS = ["ldap", "smtp", "categories", "users", "employees"];
+  var TABS = ["ldap", "smtp", "categories", "users", "employees", "sections"];
+  var LOGO_MAX_BYTES = 1024 * 1024; // зеркало LOGO_MAX_SIZE на сервере
+  var LOGO_MIME = ["image/png", "image/jpeg", "image/webp"];
 
   var state = {
     me: null,
     tab: null,
     loaded: {},
     users: { page: 1, total: 0 },
-    employees: { page: 1, total: 0 }
+    employees: { page: 1, total: 0 },
+    sections: { items: [], current: null } // current: null = ничего не выбрано
   };
 
   function el(id) {
@@ -211,6 +214,9 @@ var Admin = (function () {
     }
     if (name === "employees") {
       return loadEmployees();
+    }
+    if (name === "sections") {
+      return loadSections();
     }
     return Promise.resolve(null);
   }
@@ -724,25 +730,18 @@ var Admin = (function () {
     return parts.join("&");
   }
 
+  // Пустое поле формы = «очистить» (сервер приводит пустую строку к null).
+  function blankToNull(raw) {
+    var value = raw.trim();
+    return value || null;
+  }
+
   function renderEmployees(items) {
     var list = el("employee-list");
     clear(list);
     items.forEach(function (employee) {
       var row = tag("li", "py-1");
-      var body = tag("div", "min-w-0");
-      body.appendChild(tag("p", "font-medium",
-        employee.display_name + (employee.is_active ? "" : " — неактивен")));
-      body.appendChild(tag("p", "text-xs text-slate-500", [
-        employee.username,
-        employee.department || "без подразделения",
-        employee.email || "без e-mail",
-        employee.phone || "без телефона"
-      ].join(" · ")));
-      body.appendChild(tag("p", "text-xs text-slate-400",
-        employee.last_synced_at
-          ? "синхронизирован " + formatDate(employee.last_synced_at)
-          : "ещё не синхронизирован"));
-      row.appendChild(body);
+      renderEmployeeView(row, employee);
       list.appendChild(row);
     });
     show(el("employees-empty"), items.length === 0);
@@ -755,6 +754,179 @@ var Admin = (function () {
     el("employees-next").disabled = state.employees.page >= pages;
   }
 
+  function renderEmployeeView(row, employee) {
+    clear(row);
+    var line = tag("div", "flex flex-wrap items-start gap-3 py-1");
+    var body = tag("div", "min-w-0 flex-1");
+    body.appendChild(tag("p", "font-medium",
+      employee.display_name + (employee.is_active ? "" : " — неактивен")));
+    var facts = [
+      employee.username,
+      employee.department || "без подразделения",
+      employee.organization || "без организации",
+      employee.email || "без e-mail",
+      employee.phone || "без телефона"
+    ];
+    if (employee.sort_order > 0) {
+      facts.push("порядок " + employee.sort_order);
+    }
+    body.appendChild(tag("p", "text-xs text-slate-500", facts.join(" · ")));
+    body.appendChild(tag("p", "text-xs text-slate-400",
+      employee.last_synced_at
+        ? "синхронизирован " + formatDate(employee.last_synced_at)
+        : "ещё не синхронизирован"));
+    line.appendChild(body);
+
+    var edit = button("Изменить", "px-2 py-1 rounded border border-slate-300 text-sm");
+    edit.addEventListener("click", function () {
+      renderEmployeeEditor(row, employee);
+    });
+    line.appendChild(edit);
+    row.appendChild(line);
+  }
+
+  function labeledInput(labelText, input, hint) {
+    var label = tag("label", "text-sm");
+    label.appendChild(tag("span", "block text-slate-600", labelText));
+    input.className = "mt-1 w-full rounded border border-slate-300 px-2 py-1";
+    label.appendChild(input);
+    if (hint) {
+      label.appendChild(tag("span", "block text-xs text-slate-400 mt-0.5", hint));
+    }
+    return label;
+  }
+
+  function renderEmployeeEditor(row, employee) {
+    clear(row);
+    var form = tag("form", "grid gap-2 md:grid-cols-2 rounded border border-slate-200 bg-slate-50 p-2 my-1");
+
+    function inputOf(maxLength, value, type) {
+      var node = tag("input", "");
+      if (type) {
+        node.type = type;
+      }
+      node.maxLength = maxLength;
+      node.value = value || "";
+      return node;
+    }
+
+    var position = inputOf(150, employee.position);
+    form.appendChild(labeledInput("Должность", position));
+
+    var email = inputOf(255, employee.email, "email");
+    form.appendChild(labeledInput("E-mail", email));
+
+    var phone = inputOf(50, employee.phone);
+    form.appendChild(labeledInput("Телефон", phone, "добавочный или внутренний"));
+
+    var mobile = inputOf(50, employee.mobile_phone, "tel");
+    form.appendChild(labeledInput("Мобильный телефон", mobile));
+
+    var messenger = inputOf(100, employee.messenger);
+    form.appendChild(labeledInput("Мессенджеры", messenger, "через пробел: tg:login, wa:+7…, skype:login"));
+
+    // Разделы публичного справочника — это значения этого поля.
+    var organization = inputOf(255, employee.organization);
+    form.appendChild(labeledInput("Организация", organization,
+      "Раздел-вкладка публичного справочника; пусто — «Без организации»"));
+
+    // «Порядок 1–100» — приоритет перед алфавитом в своём отделе.
+    var order = inputOf(3, employee.sort_order > 0 ? String(employee.sort_order) : "", "number");
+    order.min = "1";
+    order.max = "100";
+    form.appendChild(labeledInput("Порядок (1–100)", order,
+      "Пусто — по алфавиту. Виден только администраторам"));
+
+    var note = tag("textarea", "mt-1 w-full rounded border border-slate-300 px-2 py-1");
+    note.rows = 2;
+    note.maxLength = 500;
+    note.value = employee.note || "";
+    form.appendChild(labeledInput("Заметка", note, "показывается в карточке справочника"));
+
+    var actions = tag("div", "flex flex-wrap gap-2 md:col-span-2");
+    var save = submitButton("Сохранить", "px-3 py-1.5 rounded bg-blue-700 text-white text-sm");
+    var cancel = button("Отмена", "px-3 py-1.5 rounded border border-slate-300 text-sm");
+    cancel.addEventListener("click", function () {
+      renderEmployeeView(row, employee);
+    });
+    actions.appendChild(save);
+    actions.appendChild(cancel);
+
+    var pinned = employee.manual_fields || [];
+    if (pinned.length) {
+      var reset = button(
+        "Сбросить ручные поля (" + pinned.length + ")",
+        "px-3 py-1.5 rounded border border-amber-400 text-amber-800 text-sm hover:bg-amber-50"
+      );
+      reset.title = "Вернуть поля под управление синхронизации: " + pinned.join(", ");
+      reset.addEventListener("click", function () {
+        run(
+          reset,
+          Api.postJson(
+            "/admin/employees/" + encodeURIComponent(employee.id) + "/reset-manual",
+            {}
+          ),
+          "Ручные поля сброшены — синхронизация снова будет их обновлять"
+        ).then(function (updated) {
+          if (updated) {
+            loadEmployees();
+          }
+        });
+      });
+      actions.appendChild(reset);
+    }
+    form.appendChild(actions);
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      var next = {
+        position: blankToNull(position.value),
+        email: blankToNull(email.value),
+        phone: blankToNull(phone.value),
+        mobile_phone: blankToNull(mobile.value),
+        messenger: blankToNull(messenger.value),
+        organization: blankToNull(organization.value),
+        note: blankToNull(note.value),
+        sort_order: 0
+      };
+      var rawOrder = order.value.trim();
+      if (rawOrder) {
+        var parsed = Number(rawOrder);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+          notice("Порядок: целое число от 1 до 100 или пустое поле", "error");
+          return;
+        }
+        next.sort_order = parsed;
+      }
+
+      // Отправляем только изменённое: сервер закрепляет присланные поля
+      // (manual_fields), и лишний ключ навсегда отключил бы синхронизацию
+      // этого поля из AD.
+      var payload = {};
+      Object.keys(next).forEach(function (key) {
+        if (next[key] !== employee[key]) {
+          payload[key] = next[key];
+        }
+      });
+      if (!Object.keys(payload).length) {
+        renderEmployeeView(row, employee);
+        return;
+      }
+
+      run(
+        save,
+        Api.patchJson("/admin/employees/" + encodeURIComponent(employee.id), payload),
+        "Карточка сохранена"
+      ).then(function (updated) {
+        if (updated) {
+          loadEmployees();
+        }
+      });
+    });
+    row.appendChild(form);
+  }
+
   function loadEmployees() {
     return Api.get("/admin/employees?" + employeesQuery()).then(function (page) {
       state.employees.page = page.page;
@@ -765,6 +937,157 @@ var Admin = (function () {
     }).catch(function (error) {
       notice(error.message, "error");
       return null;
+    });
+  }
+
+  /* -- шапки разделов справочника --------------------------------------- */
+  function sectionPath(name) {
+    return "/admin/phonebook/organizations/" + encodeURIComponent(name);
+  }
+
+  function loadSections() {
+    return Api.get("/phonebook/sections").then(function (items) {
+      state.sections.items = items;
+      renderSectionList();
+      state.loaded.sections = true;
+      return items;
+    }).catch(function (error) {
+      notice(error.message, "error");
+      return null;
+    });
+  }
+
+  function renderSectionList() {
+    var list = el("section-list");
+    clear(list);
+    var editable = state.sections.items.filter(function (item) {
+      return item.organization !== null;
+    });
+    show(el("sections-empty"), editable.length === 0);
+    editable.forEach(function (item) {
+      var row = tag("li", "");
+      var pick = button(
+        item.organization + " (" + item.count + ")",
+        "w-full text-left px-2 py-1.5 rounded text-sm " + (
+          state.sections.current === item.organization
+            ? "bg-slate-900 text-white"
+            : "hover:bg-slate-100"
+        )
+      );
+      pick.addEventListener("click", function () {
+        selectSection(item.organization);
+      });
+      row.appendChild(pick);
+      list.appendChild(row);
+    });
+    // Раздел «Без организации» существует, но шапки у него нет.
+    var orphan = state.sections.items.filter(function (item) {
+      return item.organization === null;
+    });
+    if (orphan.length) {
+      var row = tag("li", "text-xs text-slate-400 px-2 py-1.5",
+        "Без организации (" + orphan[0].count + ") — шапки нет");
+      list.appendChild(row);
+    }
+  }
+
+  function selectSection(name) {
+    state.sections.current = name;
+    renderSectionList();
+    Api.get("/phonebook/page?organization=" + encodeURIComponent(name))
+      .then(function (page) {
+        applySectionHeader(page.header);
+      })
+      .catch(function (error) {
+        notice(error.message, "error");
+      });
+  }
+
+  function applySectionHeader(header) {
+    show(el("section-editor"), true);
+    el("section-title").textContent = header.organization;
+    el("section-phone").value = header.phone || "";
+    el("section-email").value = header.email || "";
+    el("section-site").value = header.site || "";
+    el("section-address").value = header.address || "";
+    renderLogoPreview(header.logo_url);
+  }
+
+  function renderLogoPreview(logoUrl) {
+    var image = el("logo-preview");
+    show(el("logo-empty"), !logoUrl);
+    show(image, Boolean(logoUrl));
+    if (logoUrl) {
+      image.src = logoUrl;
+    } else {
+      image.removeAttribute("src");
+    }
+    el("logo-remove").disabled = !logoUrl;
+  }
+
+  function saveSectionHeader(event) {
+    event.preventDefault();
+    var name = state.sections.current;
+    if (!name) {
+      notice("Сначала выберите раздел", "error");
+      return;
+    }
+    run(
+      el("section-save"),
+      Api.patchJson(sectionPath(name), {
+        phone: el("section-phone").value.trim(),
+        email: el("section-email").value.trim(),
+        site: el("section-site").value.trim(),
+        address: el("section-address").value.trim()
+      }),
+      "Шапка раздела сохранена"
+    ).then(function (header) {
+      if (header) {
+        applySectionHeader(header);
+      }
+    });
+  }
+
+  function uploadLogo() {
+    var name = state.sections.current;
+    var file = el("logo-file").files[0];
+    if (!name || !file) {
+      return;
+    }
+    if (LOGO_MIME.indexOf(file.type) < 0) {
+      notice("Логотип: PNG, JPEG или WebP", "error");
+      return;
+    }
+    if (file.size > LOGO_MAX_BYTES) {
+      notice("Логотип не должен превышать 1 МБ", "error");
+      return;
+    }
+    run(
+      el("logo-upload"),
+      Api.postMultipart(sectionPath(name) + "/logo", {}, file, "file"),
+      "Логотип загружен"
+    ).then(function (header) {
+      if (header) {
+        el("logo-file").value = "";
+        el("logo-upload").disabled = true;
+        applySectionHeader(header);
+      }
+    });
+  }
+
+  function removeLogo() {
+    var name = state.sections.current;
+    if (!name) {
+      return;
+    }
+    run(
+      el("logo-remove"),
+      Api.deleteJson(sectionPath(name) + "/logo"),
+      "Логотип удалён"
+    ).then(function (header) {
+      if (header) {
+        applySectionHeader(header);
+      }
     });
   }
 
@@ -840,6 +1163,14 @@ var Admin = (function () {
       state.employees.page += 1;
       loadEmployees();
     });
+
+    el("sections-reload").addEventListener("click", loadSections);
+    el("section-form").addEventListener("submit", saveSectionHeader);
+    el("logo-file").addEventListener("change", function () {
+      el("logo-upload").disabled = !el("logo-file").files.length;
+    });
+    el("logo-upload").addEventListener("click", uploadLogo);
+    el("logo-remove").addEventListener("click", removeLogo);
   }
 
   Api.on("onUnauthorized", function () {

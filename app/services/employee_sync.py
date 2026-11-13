@@ -50,6 +50,7 @@ _TRACKED_FIELDS = (
     "phone",
     "mobile_phone",
     "note",
+    "organization",
     "is_active",
 )
 

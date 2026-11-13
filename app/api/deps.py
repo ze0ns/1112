@@ -35,15 +35,18 @@ from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.phonebook_nodes import PhonebookNodeRepository
+from app.infrastructure.repositories.phonebook_organizations import OrganizationRepository
 from app.infrastructure.repositories.tickets import TicketRepository
 from app.infrastructure.repositories.users import UserRepository
 from app.infrastructure.storage.local import LocalFileStorage
 from app.services.auth import AuthService, principal_for_employee, principal_for_user
 from app.services.categories import CategoryService
 from app.services.employee_sync import EmployeeSyncService
+from app.services.org_logo import OrganizationLogoService, logo_storage
 from app.services.phonebook import PhonebookService
 from app.services.phonebook_admin import PhonebookAdminService
 from app.services.phonebook_feedback import PhonebookFeedbackService
+from app.services.phonebook_orgs import OrganizationAdminService
 from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
 from app.services.tickets.messaging import TicketMessageService
@@ -154,12 +157,28 @@ def get_settings_service(session: SessionDep) -> SettingsService:
 
 def get_phonebook(session: SessionDep) -> PhonebookService:
     return PhonebookService(
-        EmployeeRepository(session), PhonebookNodeRepository(session)
+        EmployeeRepository(session),
+        PhonebookNodeRepository(session),
+        OrganizationRepository(session),
     )
 
 
 def get_phonebook_admin(session: SessionDep) -> PhonebookAdminService:
     return PhonebookAdminService(session, PhonebookNodeRepository(session))
+
+
+def get_phonebook_org_admin(session: SessionDep) -> OrganizationAdminService:
+    """Шапки разделов: сессия, репозитории и хранилище логотипов.
+
+    Хранилище собирается из настроек при каждом запросе (как ``get_storage``):
+    смена ``UPLOAD_DIR`` не требует перезапуска процесса.
+    """
+    return OrganizationAdminService(
+        session,
+        OrganizationRepository(session),
+        EmployeeRepository(session),
+        OrganizationLogoService(logo_storage(settings.upload_dir)),
+    )
 
 
 def get_phonebook_feedback(
@@ -218,6 +237,9 @@ SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 EmployeeSyncDep = Annotated[EmployeeSyncService, Depends(get_employee_sync)]
 PhonebookDep = Annotated[PhonebookService, Depends(get_phonebook)]
 PhonebookAdminDep = Annotated[PhonebookAdminService, Depends(get_phonebook_admin)]
+PhonebookOrgAdminDep = Annotated[
+    OrganizationAdminService, Depends(get_phonebook_org_admin)
+]
 PhonebookFeedbackDep = Annotated[PhonebookFeedbackService, Depends(get_phonebook_feedback)]
 TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
 TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]

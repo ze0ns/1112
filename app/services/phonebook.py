@@ -16,15 +16,36 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from app.infrastructure.db.models import Employee, PhonebookNode
+from app.core.exceptions import Conflict
+from app.infrastructure.db.models import (
+    Employee,
+    PhonebookNode,
+    PhonebookOrganization,
+)
 from app.infrastructure.repositories.employees import (
     NO_DEPARTMENT_PATH,
     SERVICE_ACCOUNT_PREFIX,
     EmployeeRepository,
 )
 from app.infrastructure.repositories.phonebook_nodes import PhonebookNodeRepository
+from app.infrastructure.repositories.phonebook_organizations import OrganizationRepository
 from app.schemas.employee import DepartmentNode
-from app.schemas.phonebook import NO_DEPARTMENT_NAME, PublicNode
+from app.schemas.phonebook import (
+    NO_DEPARTMENT_NAME,
+    NO_ORGANIZATION_NAME,
+    OrganizationHeader,
+    PublicEntry,
+    PublicGroup,
+    PublicNode,
+    PublicOrgPage,
+    PublicSection,
+)
+from app.services.org_logo import logo_url
+
+#: Максимальный размер экрана раздела: справочник не пагинируется, поэтому
+#: аномально большой раздел лучше сразу не отдавать, чем молча отдавать
+#: мегабайты JSON всем подряд.
+MAX_PAGE_ENTRIES = 500
 
 
 def build_department_tree(counts: list[tuple[str, int]]) -> list[DepartmentNode]:
@@ -81,9 +102,11 @@ class PhonebookService:
         self,
         employees: EmployeeRepository,
         nodes: PhonebookNodeRepository | None = None,
+        organizations: OrganizationRepository | None = None,
     ) -> None:
         self._employees = employees
         self._nodes = nodes
+        self._organizations = organizations
 
     async def search(
         self,
@@ -214,3 +237,62 @@ class PhonebookService:
             subtree.append(current.id)
             stack.extend(children_of.get(current.id, []))
         return subtree
+
+    # --- Публичный справочник: разделы из поля «организация» ---
+
+    async def sections(self) -> list[PublicSection]:
+        """Разделы-вкладки: уникальные «организации» с числом людей.
+
+        Репозиторий отдаёт их в порядке экрана: А-Я, «Без организации»
+        последней — сервису остаётся только обернуть в схемы.
+        """
+        rows = await self._employees.sections()
+        return [PublicSection(organization=name, count=count) for name, count in rows]
+
+    async def org_page(self, organization: str | None) -> PublicOrgPage:
+        """Экран раздела: шапка + группы по «отделу» (А-Я), без пагинации.
+
+        Карточки и так отсортированы репозиторием в порядке экрана, поэтому
+        группировка — простое последовательное накопление. Служебные
+        учётки отсекает сам запрос; лимит держит ответ обозримым.
+        """
+        items, _total = await self._employees.organization_page(organization)
+        if len(items) > MAX_PAGE_ENTRIES:
+            raise Conflict(
+                f"Раздел слишком большой: {len(items)} карточек (лимит {MAX_PAGE_ENTRIES})"
+            )
+
+        groups: list[PublicGroup] = []
+        for employee in items:
+            if not groups or groups[-1].department != employee.department:
+                groups.append(PublicGroup(department=employee.department))
+            groups[-1].entries.append(PublicEntry.model_validate(employee))
+
+        return PublicOrgPage(
+            organization=organization,
+            header=await self._header(organization),
+            groups=groups,
+        )
+
+    async def _header(self, organization: str | None) -> OrganizationHeader:
+        """Шапка раздела; без админской записи — только имя раздела."""
+        name = organization or NO_ORGANIZATION_NAME
+        header = OrganizationHeader(organization=name)
+        if self._organizations is None or organization is None:  # pragma: no cover
+            return header
+        row = await self._organizations.get_by_name(organization)
+        if row is None:
+            return header
+        header.phone = row.phone
+        header.email = row.email
+        header.site = row.site
+        header.address = row.address
+        if row.logo_path:
+            header.logo_url = logo_url(row.name)
+        return header
+
+    async def organization_row(self, name: str) -> PhonebookOrganization | None:
+        """Строка шапки раздела — нужен только роуту выдачи логотипа."""
+        if self._organizations is None:  # pragma: no cover — защита от старой сборки
+            raise RuntimeError("PhonebookService создан без репозитория шапок")
+        return await self._organizations.get_by_name(name)

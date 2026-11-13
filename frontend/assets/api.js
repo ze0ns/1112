@@ -187,13 +187,15 @@ var Api = (function () {
     });
   }
 
-  function postMultipart(path, fields, file) {
+  function postMultipart(path, fields, file, fieldName) {
     var form = new FormData();
     Object.keys(fields).forEach(function (key) {
       form.append(key, fields[key] == null ? "" : String(fields[key]));
     });
     if (file) {
-      form.append("attachment", file, file.name);
+      // Имя поля по умолчанию — историческое «attachment»; логотипы шапок
+      // шлются полем «file» (контракт их роутов).
+      form.append(fieldName || "attachment", file, file.name);
     }
     // Content-Type не ставим вручную: boundary подставляет браузер.
     return request(path, { method: "POST", body: form });

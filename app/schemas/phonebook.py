@@ -50,8 +50,9 @@ class PublicNode(BaseModel):
 class PublicEntry(BaseModel):
     """Карточка публичного справочника: рабочие контакты без служебного.
 
-    ``username`` (логин AD) и следы синхронизации намеренно не отдаются:
-    справочник открыт всем, и логин в нём не нужен.
+    ``username`` (логин AD), ``organization`` и следы синхронизации
+    намеренно не отдаются: справочник открыт всем. ``department`` нужен,
+    чтобы в результатах поиска помечать отдел карточки.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -59,6 +60,7 @@ class PublicEntry(BaseModel):
     id: UUID
     first_name: str
     last_name: str
+    department: str | None = None
     position: str | None = None
     phone: str | None = None
     mobile_phone: str | None = None
@@ -70,6 +72,14 @@ class PublicEntry(BaseModel):
     @classmethod
     def _blank_names(cls, value: object) -> str:
         return _none_to_blank(value)
+
+    @field_validator("department", mode="before")
+    @classmethod
+    def _blank_department(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned or None
 
     @computed_field
     @property
@@ -154,12 +164,88 @@ class EmployeeOrderRequest(BaseModel):
     employee_ids: list[UUID] = Field(min_length=1)
 
 
+#: Имя псевдо-узла для сотрудников без отдела. Такие карточки показываются
+#: в дереве, иначе они выпадали бы из навигации: у них нет ``node_id``.
+NO_DEPARTMENT_NAME = "Без отдела"
+
+#: Псевдо-раздел для сотрудников, у которых AD не заполнил ``company``.
+NO_ORGANIZATION_NAME = "Без организации"
+
+
+class PublicSection(BaseModel):
+    """Раздел публичного справочника — значение «организации» у сотрудников.
+
+    ``organization is None`` — раздел «Без организации»; он всегда в конце
+    списка. Порядок разделов и отделов — по алфавиту А-Я.
+    """
+
+    organization: str | None = None
+    count: int = 0
+
+
+class PublicGroup(BaseModel):
+    """Группа сотрудников раздела — значение «отдела» у карточек."""
+
+    department: str | None = None
+    entries: list[PublicEntry] = Field(default_factory=list)
+
+
+class OrganizationHeader(BaseModel):
+    """Шапка раздела: контакты и логотип уровня организации.
+
+    Источник — ``phonebook_organizations``; если админ шапку ещё не
+    заполнял, отдаются только имя и ``logo_url: None``.
+    """
+
+    organization: str
+    phone: str | None = None
+    email: str | None = None
+    site: str | None = None
+    address: str | None = None
+    logo_url: str | None = None
+
+
+class PublicOrgPage(BaseModel):
+    """Экран раздела одним ответом: шапка + группы с карточками.
+
+    Пагинации нет намеренно: раздел — конечный список (кап 500 карточек
+    держит ответ обозримым), навигация — вкладки и поиск.
+    """
+
+    organization: str | None
+    header: OrganizationHeader
+    groups: list[PublicGroup] = Field(default_factory=list)
+
+
+class OrganizationUpdate(BaseModel):
+    """Контакты шапки раздела; правит администратор.
+
+    ``name`` приходит в URL и схемой не меняется. Пустая строка — очистить.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    phone: str | None = Field(default=None, max_length=50)
+    email: str | None = Field(default=None, max_length=255)
+    site: str | None = Field(default=None, max_length=255)
+    address: str | None = Field(default=None, max_length=500)
+
+    @field_validator("phone", "email", "site", "address")
+    @classmethod
+    def _blank_to_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+
 class FeedbackCreate(BaseModel):
     """Сообщение из формы обратной связи на странице справочника.
 
     Форма открыта всем без авторизации, поэтому «имя» и «контакт» —
     необязательные строки свободной формы, а не поля профиля. Минимум на
-    сообщении отсекает случайные клики и пустые заявки.
+    сообщении отсекает случайные клики и пустые заявки. ``card_id`` —
+    кнопка «ошибка в карточке»: сервис включит данные карточки в текст.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -167,6 +253,7 @@ class FeedbackCreate(BaseModel):
     name: str | None = Field(default=None, max_length=100)
     contact: str | None = Field(default=None, max_length=100)
     message: str = Field(min_length=10, max_length=2000)
+    card_id: UUID | None = None
 
     @field_validator("message", "name", "contact", mode="before")
     @classmethod

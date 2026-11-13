@@ -48,6 +48,9 @@ EXPECTED_API_PATHS = {
     "/api/workspace/phonebook/tree",
     "/api/phonebook/tree",
     "/api/phonebook/entries",
+    "/api/phonebook/sections",
+    "/api/phonebook/page",
+    "/api/phonebook/organizations/{name}/logo",
     "/api/phonebook/feedback",
     "/api/admin/config/ldap",
     "/api/admin/config/smtp",
@@ -63,6 +66,8 @@ EXPECTED_API_PATHS = {
     "/api/admin/phonebook/nodes",
     "/api/admin/phonebook/nodes/{node_id}",
     "/api/admin/phonebook/nodes/{node_id}/employees/order",
+    "/api/admin/phonebook/organizations/{name}",
+    "/api/admin/phonebook/organizations/{name}/logo",
 }
 
 

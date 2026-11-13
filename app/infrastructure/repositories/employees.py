@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import PageParams
@@ -38,6 +38,27 @@ def phone_digits(value: str) -> str:
     форматирования (или наоборот — вставил скобки и дефисы из письма).
     """
     return "".join(char for char in value if char.isdigit())
+
+
+#: Корзина для сотрудников без «порядка»: справочник 1–100 всегда раньше,
+#: карточки без порядка выстраиваются по алфавиту после упорядоченных.
+UNSET_ORDER_SLOT = 101
+
+
+def _display_priority() -> Any:
+    """«Порядок 1–100» приоритетнее алфавита: без порядка — в конец, по ФИО."""
+    return case(
+        (Employee.sort_order > 0, Employee.sort_order),
+        else_=UNSET_ORDER_SLOT,
+    )
+
+
+def _active_people_conditions() -> list[Any]:
+    """База всех телефонных выборок: активные, без svc-учёток."""
+    return [
+        Employee.is_active.is_(True),
+        ~Employee.username.like(f"{SERVICE_ACCOUNT_PREFIX}%"),
+    ]
 
 
 class EmployeeRepository:
@@ -96,15 +117,22 @@ class EmployeeRepository:
         department: str | None = None,
         page: int = 1,
         size: int = 50,
+        organization: str | None = None,
     ) -> tuple[list[Employee], int]:
         """Активные сотрудники для телефонного справочника.
 
         Поиск идёт по имени, логину, отделу, почте и телефону. Для телефона
         дополнительно сравниваются только цифры: «495123» найдёт
-        «+7 (495) 123-45-67».
+        «+7 (495) 123-45-67». ``organization`` сужает выборку разделом:
+        пустая строка — «Без организации», иначе точное совпадение.
         """
         params = PageParams(page=page, size=size)
         conditions: list[Any] = [Employee.is_active.is_(True)]
+
+        if organization is not None and not organization.strip():
+            conditions.append(Employee.organization.is_(None))
+        elif organization is not None:
+            conditions.append(Employee.organization == organization.strip())
 
         if q and q.strip():
             pattern = like_pattern(q)
@@ -232,7 +260,7 @@ class EmployeeRepository:
             select(Employee)
             .where(*conditions)
             .order_by(
-                Employee.sort_order,
+                _display_priority(),
                 Employee.last_name,
                 Employee.first_name,
                 Employee.username,
@@ -280,6 +308,69 @@ class EmployeeRepository:
         """
         rows = await self._session.scalars(select(Employee))
         return {employee.username: employee for employee in rows.all()}
+
+    async def sections(self) -> list[tuple[str | None, int]]:
+        """Разделы справочника: уникальные «организации» с числом людей.
+
+        Служебные учётки исключены тем же фильтром, что и карточки.
+        «Без организации» (``None``) всегда последняя — она в конце вкладок,
+        а не между буквами.
+        """
+        rows = await self._session.execute(
+            select(Employee.organization, func.count())
+            .where(*_active_people_conditions())
+            .group_by(Employee.organization)
+            .order_by(
+                Employee.organization.is_(None),
+                Employee.organization,
+            )
+        )
+        return [(name, int(count)) for name, count in rows.all()]
+
+    async def organization_page(
+        self, organization: str | None
+    ) -> tuple[list[Employee], int]:
+        """Карточки одного раздела в порядке экрана: отделы А-Я, «порядок», ФИО.
+
+        Один запрос на весь раздел — группировку по отделу делает сервис.
+        ``organization is None`` — раздел «Без организации»; сортировка
+        держит такие строки в конце группы (служебные учётки исключены
+        ``_active_people_conditions``).
+        """
+        conditions: list[Any] = [
+            *_active_people_conditions(),
+            (
+                Employee.organization.is_(None)
+                if organization is None
+                else Employee.organization == organization
+            ),
+        ]
+        rows = await self._session.scalars(
+            select(Employee)
+            .where(*conditions)
+            .order_by(
+                Employee.department.is_(None),
+                Employee.department,
+                _display_priority(),
+                Employee.last_name,
+                Employee.first_name,
+                Employee.username,
+            )
+        )
+        items = list(rows.all())
+        return items, len(items)
+
+    async def organization_exists(self, organization: str) -> bool:
+        """У раздела есть хотя бы один активный сотрудник: шапку можно править."""
+        total = await self._session.scalar(
+            select(func.count())
+            .select_from(Employee)
+            .where(
+                Employee.organization == organization,
+                *_active_people_conditions(),
+            )
+        )
+        return bool(total)
 
     async def add(self, employee: Employee) -> Employee:
         employee.username = normalize_username(employee.username)

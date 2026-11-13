@@ -634,3 +634,133 @@ class TestAdminPages:
         assert 'id="admin-link"' in html
         assert 'show(el("admin-link"), me.role === "admin")' in worker
         assert 'show(el("admin-link"), false);' in worker
+
+
+class TestPublicPhonebookPage:
+    """Публичный справочник (/phonebook): вкладки-разделы, шапка, поиск, заявка.
+
+    Страница без авторизации, поэтому контракты проверяются особенно строго:
+    токен не хранится, структура — значения «организации», порядок карточек
+    решает сервер, а пользовательские строки идут в DOM только через textContent.
+    """
+
+    async def test_page_is_served_without_auth(self, live_client: AsyncClient) -> None:
+        page = await live_client.get("/phonebook")
+        script = await live_client.get("/assets/directory.js")
+
+        assert page.status_code == 200
+        assert "/assets/directory.js" in page.text
+        # Публичная страница не хранит ни один токен.
+        assert "data-token-key" not in page.text
+        assert "helpdesk_staff_token" not in page.text
+        assert script.status_code == 200
+        assert "javascript" in script.headers["content-type"]
+
+    def test_search_placeholder_matches_the_contract(self) -> None:
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+
+        assert 'placeholder="примеры: мария иванова, секретарь, 2039"' in html
+
+    def test_required_elements_are_present(self) -> None:
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+
+        for element_id in (
+            "notice",
+            "sections-nav",
+            "sections-empty",
+            "sections-loading",
+            "org-header",
+            "groups",
+            "search-results",
+            "search-summary",
+            "loading",
+            "empty",
+            "feedback-dialog",
+            "feedback-form",
+            "fb-context",
+            "fb-name",
+            "fb-contact",
+            "fb-message",
+            "fb-error",
+            "fb-close",
+            "print",
+            "admin-link",
+        ):
+            assert f'id="{element_id}"' in html, element_id
+
+    def test_node_management_ui_is_removed(self) -> None:
+        """Старое управление узлами на публичной странице не осталось."""
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert 'Api.get("/phonebook/tree"' not in script
+        assert "/admin/phonebook/nodes" not in script
+        assert "id=\"node\"" not in html
+
+    def test_sections_and_page_are_loaded_from_the_api(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert 'Api.get("/phonebook/sections")' in script
+        assert (
+            'Api.get("/phonebook/page?organization=" + encodeURIComponent(state.current)'
+            in script
+        )
+
+    def test_search_queries_the_entries_endpoint(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert '"/phonebook/entries?q="' in script
+        assert '"&page=1&size=" + SEARCH_PAGE_SIZE' in script
+
+    def test_search_page_size_mirrors_the_backend(self) -> None:
+        from app.core.pagination import MAX_PAGE_SIZE
+
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert f"SEARCH_PAGE_SIZE = {MAX_PAGE_SIZE}" in script
+
+    def test_feedback_carries_card_id(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert 'Api.postJson("/phonebook/feedback"' in script
+        assert "payload.card_id = state.feedbackCard.id" in script
+        # Контекст карточки виден отправителю в диалоге.
+        assert '"О карточке: "' in script
+
+    def test_retry_after_is_surfaced_for_throttle(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert '"Retry-After"' in script
+
+    def test_copy_uses_clipboard_with_fallback(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert "navigator.clipboard.writeText" in script
+        assert 'document.execCommand("copy")' in script
+
+    def test_messenger_schemes_are_wired(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert 'scheme === "telegram"' in script
+        assert '"https://t.me/"' in script
+        assert '"https://wa.me/"' in script
+        assert 'scheme === "skype"' in script
+        assert 'scheme === "viber"' in script
+
+    def test_section_is_kept_in_the_url(self) -> None:
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert '"?organization="' in script
+        assert "window.history.replaceState" in script
+
+    def test_print_button_calls_window_print(self) -> None:
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+
+        assert 'id="print"' in html
+        assert "window.print()" in script
+
+    def test_admin_link_points_to_workspace_admin(self) -> None:
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+
+        assert 'href="/workspace/admin"' in html

@@ -29,6 +29,7 @@ from app.schemas import (
     CategoryCreate,
     CategoryRead,
     EmployeeRead,
+    EmployeeUpdate,
     LDAPConfigRead,
     LDAPConfigUpdate,
     LogRead,
@@ -501,3 +502,61 @@ class TestPageSchema:
             Page[TicketRead](items=[], total=1, page=0, size=20)
         with pytest.raises(ValidationError):
             Page[TicketRead](items=[], total=1, page=1, size=101)
+
+
+class TestEmployeeUpdateSchema:
+    """Карточку сотрудника правит администратор частичным payload'ом.
+
+    Отсутствующее поле не трогается; пустая строка — «очистить». Логин и
+    активность приходят из AD, поэтому в схеме запрещены.
+    """
+
+    def test_empty_payload_is_valid_and_touches_nothing(self) -> None:
+        payload = EmployeeUpdate()
+
+        assert payload.organization is None
+        assert payload.sort_order is None  # omission — поле не трогается
+
+    def test_employee_read_serializes_order_zero_for_transient(self) -> None:
+        employee = Employee(
+            id=uuid.uuid4(),
+            username="pupkin",
+            first_name="",
+            last_name="",
+            is_active=True,
+        )
+        read = EmployeeRead.model_validate(employee)
+
+        assert read.organization is None
+        assert read.sort_order == 0  # транзиентный None -> «не задан»
+
+    def test_organization_blank_clears_and_strips(self) -> None:
+        assert EmployeeUpdate(organization="   ").organization is None
+        assert EmployeeUpdate(organization="  Альфа  ").organization == "Альфа"
+
+    def test_organization_length_is_capped_at_255(self) -> None:
+        with pytest.raises(ValidationError):
+            EmployeeUpdate(organization="а" * 256)
+        assert EmployeeUpdate(organization="а" * 255).organization == "а" * 255
+
+    def test_sort_order_bounds_are_enforced(self) -> None:
+        for bad in (-1, 101):
+            with pytest.raises(ValidationError):
+                EmployeeUpdate(sort_order=bad)
+        assert EmployeeUpdate(sort_order=0).sort_order == 0
+        assert EmployeeUpdate(sort_order=100).sort_order == 100
+
+    def test_sort_order_null_or_blank_clears(self) -> None:
+        """Явный null или пустая строка формы — «порядок не задан» (0)."""
+        assert EmployeeUpdate(sort_order=None).sort_order == 0
+        assert EmployeeUpdate(sort_order="").sort_order == 0
+        assert EmployeeUpdate(sort_order="  ").sort_order == 0
+
+    def test_sort_order_accepts_numeric_string(self) -> None:
+        # Форма шлёт строку; сервер coerces в int.
+        assert EmployeeUpdate(sort_order="42").sort_order == 42
+
+    def test_extra_fields_are_forbidden(self) -> None:
+        for bad in ({"username": "ivanov"}, {"is_active": False}):
+            with pytest.raises(ValidationError):
+                EmployeeUpdate(**bad)

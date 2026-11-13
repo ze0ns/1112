@@ -56,6 +56,11 @@ class EmployeeRead(EmployeeShort):
     last_synced_at: datetime | None = None
     #: Узел справочника, куда помещена карточка; None — «Без отдела».
     node_id: UUID | None = None
+    #: Организация (AD «company»): разделы публичного справочника.
+    organization: str | None = None
+    #: Порядок 1–100: виден и задаётся только администратором, в публичные
+    #: схемы не попадает. 0 — не задан (алфавитный порядок в разделе).
+    sort_order: int = 0
     #: Поля, которые синхронизация с AD больше не перезаписывает.
     manual_fields: list[str] = Field(default_factory=list)
 
@@ -64,6 +69,13 @@ class EmployeeRead(EmployeeShort):
     def _manual_fields_default(cls, value: object) -> list[str]:
         """Транзиентный объект до flush() несёт None вместо server_default."""
         return list(value) if value else []
+
+    @field_validator("sort_order", mode="before")
+    @classmethod
+    def _order_none_is_zero(cls, value: object) -> object:
+        """Тот же случай транзиентного объекта: колонка NOT NULL DEFAULT 0,
+        но атрибут до flush() ещё None. «Не задано» = 0."""
+        return 0 if value is None else value
 
 
 class EmployeeUpdate(BaseModel):
@@ -86,6 +98,12 @@ class EmployeeUpdate(BaseModel):
     mobile_phone: str | None = Field(default=None, max_length=50)
     note: str | None = Field(default=None, max_length=500)
     messenger: str | None = Field(default=None, max_length=100)
+    #: Организация — раздел публичного справочника. Ручная правка закрепляется
+    #: в ``manual_fields``: синхронизация не перезапишет её из AD.
+    organization: str | None = Field(default=None, max_length=255)
+    #: Порядок 1–100 (0 — не задан): кто раньше в списке своего отдела.
+    #: ``None`` в JSON тоже означает «очистить» — колонка NOT NULL.
+    sort_order: int | None = Field(default=None, ge=0, le=100)
     #: Перенос карточки в узел справочника вручную: закрепляется за
     #: карточкой (``manual_fields``), синхронизация размещения не трогает.
     node_id: UUID | None = None
@@ -125,13 +143,21 @@ class EmployeeUpdate(BaseModel):
             cleaned = scheme.strip().lower() + ":" + rest.strip()
         return cleaned
 
-    @field_validator("department", "position", "phone", "mobile_phone", "note")
+    @field_validator("department", "position", "phone", "mobile_phone", "note", "organization")
     @classmethod
     def _blank_to_none(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
         return cleaned or None
+
+    @field_validator("sort_order", mode="before")
+    @classmethod
+    def _empty_order_is_zero(cls, value: object) -> object:
+        """Явный null или пустое поле формы означают «порядок не задан»."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 0
+        return value
 
 
 class PhonebookEntry(EmployeeShort):

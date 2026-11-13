@@ -45,6 +45,8 @@
             class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">Инженеры</button>
     <button type="button" data-admin-tab="employees"
             class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">Сотрудники</button>
+    <button type="button" data-admin-tab="sections"
+            class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">Справочник</button>
   </nav>
 
   <!-- Active Directory -->
@@ -272,7 +274,11 @@
   <section data-panel="employees" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
     <div>
       <h2 class="text-lg font-semibold">Сотрудники из Active Directory</h2>
-      <p class="text-sm text-slate-600">Справочник только для чтения: записи создаёт и обновляет синхронизация.</p>
+      <p class="text-sm text-slate-600">
+        Записи создаёт синхронизация. Изменённые вручную поля закрепляются
+        за карточкой и больше не перезаписываются каталогом — снять закрепление
+        можно кнопкой «Сбросить ручные поля» в карточке.
+      </p>
     </div>
 
     <form id="employees-filter-form" class="flex flex-wrap items-end gap-3">
@@ -290,6 +296,70 @@
       <button id="employees-prev" type="button" class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Назад</button>
       <span id="employees-page-info" class="text-slate-600"></span>
       <button id="employees-next" type="button" class="px-2 py-1 rounded border border-slate-300 disabled:opacity-40">Вперёд</button>
+    </div>
+  </section>
+
+  <!-- Справочник: шапки разделов публичной страницы -->
+  <section data-panel="sections" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <div>
+        <h2 class="text-lg font-semibold">Шапки разделов справочника</h2>
+        <p class="text-sm text-slate-600">
+          Разделы публичной страницы — значения «организации» у сотрудников;
+          здесь правятся контакты и логотип шапки. У раздела без людей правки
+          нет: он исчез вместе с сотрудниками.
+        </p>
+      </div>
+      <button id="sections-reload" type="button" class="ml-auto px-3 py-1.5 rounded border border-slate-300 text-sm">Обновить</button>
+    </div>
+
+    <div class="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
+      <ul id="section-list" class="divide-y divide-slate-200 self-start"></ul>
+      <p id="sections-empty" class="hidden text-sm text-slate-500 py-2">Разделов нет — заполните поле «Организация» в карточках сотрудников.</p>
+
+      <div id="section-editor" class="hidden space-y-4">
+        <h3 id="section-title" class="text-base font-semibold"></h3>
+
+        <form id="section-form" class="grid gap-3 md:grid-cols-2 rounded border border-slate-200 bg-slate-50 p-3">
+          <label class="text-sm">
+            <span class="text-slate-600">Телефон</span>
+            <input id="section-phone" maxlength="50" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+          </label>
+          <label class="text-sm">
+            <span class="text-slate-600">E-mail</span>
+            <input id="section-email" type="email" maxlength="255" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+          </label>
+          <label class="text-sm">
+            <span class="text-slate-600">Сайт</span>
+            <input id="section-site" maxlength="255" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5" placeholder="www.example.ru">
+          </label>
+          <label class="text-sm">
+            <span class="text-slate-600">Адрес</span>
+            <input id="section-address" maxlength="500" class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5">
+          </label>
+          <div class="md:col-span-2">
+            <button id="section-save" type="submit"
+                    class="px-4 py-2 rounded bg-blue-700 text-white text-sm hover:bg-blue-800">Сохранить шапку</button>
+          </div>
+        </form>
+
+        <div class="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
+          <h4 class="text-sm font-semibold text-slate-700">Логотип</h4>
+          <div class="flex flex-wrap items-center gap-3">
+            <img id="logo-preview" alt="Логотип раздела" class="hidden max-h-20 max-w-xs rounded border border-slate-200 bg-white p-1">
+            <span id="logo-empty" class="text-xs text-slate-500">Логотип не задан.</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="logo-file" type="file" accept="image/png,image/jpeg,image/webp"
+                   class="text-sm file:mr-2 file:px-3 file:py-1.5 file:rounded file:border-0 file:bg-slate-200 file:text-sm">
+            <button id="logo-upload" type="button" disabled
+                    class="px-3 py-1.5 rounded bg-blue-700 text-white text-sm hover:bg-blue-800 disabled:opacity-40">Загрузить</button>
+            <button id="logo-remove" type="button" disabled
+                    class="px-3 py-1.5 rounded border border-red-300 text-red-700 text-sm hover:bg-red-50 disabled:opacity-40">Удалить логотип</button>
+          </div>
+          <p class="text-xs text-slate-500">PNG, JPEG или WebP, до 1 МБ. Показывается в шапке раздела на публичной странице.</p>
+        </div>
+      </div>
     </div>
   </section>
 </main>

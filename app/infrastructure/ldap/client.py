@@ -36,6 +36,7 @@ SEARCH_ATTRIBUTES: tuple[str, ...] = (
     "telephoneNumber",
     "mobile",
     "info",
+    "company",
     "userAccountControl",
 )
 
@@ -76,6 +77,8 @@ class LDAPUser:
     phone: str | None = None
     mobile_phone: str | None = None
     note: str | None = None
+    #: AD ``company``: организация — разделы публичного справочника.
+    organization: str | None = None
     is_active: bool = True
 
 
@@ -145,6 +148,7 @@ def to_ldap_user(entry: Mapping[str, Any]) -> LDAPUser | None:
         phone=_attribute_or_first(attributes, "telephoneNumber"),
         mobile_phone=_attribute_or_first(attributes, "mobile"),
         note=_attribute_or_first(attributes, "info"),
+        organization=_attribute_or_first(attributes, "company"),
         is_active=is_account_active(_attribute(attributes, "userAccountControl")),
     )
 

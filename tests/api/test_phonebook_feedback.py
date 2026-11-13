@@ -11,12 +11,14 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token
-from app.infrastructure.db.models import Category, Employee, User
+from app.infrastructure.db.models import Category, Employee, Ticket, User
 from app.services.auth import principal_for_user
 
 
@@ -120,6 +122,62 @@ class TestFeedbackContract:
             select(Employee).where(Employee.username == "svc-feedback")
         )
         assert employee.is_active is True
+
+
+class TestCardContext:
+    """Кнопка «сообщить об ошибке» на карточке: инженер видит, о какой записи речь."""
+
+    async def test_card_id_prefixes_the_description(
+        self,
+        api_client: AsyncClient,
+        session: AsyncSession,
+        employee_factory,
+        mail_outbox: object,
+    ) -> None:
+        card = await employee_factory(
+            username="card1",
+            last_name="Иванова",
+            first_name="Мария",
+            department="Секретариат",
+            organization="Альфа",
+        )
+        created = await create_feedback(api_client, card_id=str(card.id))
+        assert created.status_code == 201
+
+        ticket = await session.get(Ticket, created.json()["ticket_id"])
+        assert ticket is not None
+        assert "Карточка: Иванова Мария" in ticket.description
+        assert "отдел: Секретариат" in ticket.description
+        assert "организация: Альфа" in ticket.description
+
+    async def test_card_without_department_uses_placeholders(
+        self,
+        api_client: AsyncClient,
+        session: AsyncSession,
+        employee_factory,
+        mail_outbox: object,
+    ) -> None:
+        card = await employee_factory(username="card2", last_name="Свободов")
+        created = await create_feedback(api_client, card_id=str(card.id))
+        assert created.status_code == 201
+
+        ticket = await session.get(Ticket, created.json()["ticket_id"])
+        assert ticket is not None
+        assert "отдел: Без отдела" in ticket.description
+        assert "организация: Без организации" in ticket.description
+
+    async def test_unknown_card_is_skipped_silently(
+        self,
+        api_client: AsyncClient,
+        session: AsyncSession,
+        mail_outbox: object,
+    ) -> None:
+        created = await create_feedback(api_client, card_id=str(UUID(int=1)))
+        assert created.status_code == 201
+
+        ticket = await session.get(Ticket, created.json()["ticket_id"])
+        assert ticket is not None
+        assert "Карточка:" not in ticket.description
 
 
 class TestThrottle:
