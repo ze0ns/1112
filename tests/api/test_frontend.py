@@ -196,6 +196,8 @@ class TestWorkspaceCreateForm:
 
         # Форма выше списка: заявка создаётся там же, где её видно.
         assert html.index('id="create-form"') < html.index('id="ticket-list"')
+        # Селект наполняется скриптом — статический disabled заблокировал бы выбор.
+        assert 'id="initiator-select" disabled' not in html
 
     def test_create_form_posts_multipart_to_workspace(self) -> None:
         source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
@@ -205,6 +207,10 @@ class TestWorkspaceCreateForm:
             assert f"{field}:" in source, field
         # Инициаторы — из справочника, а не из пула.
         assert '"/workspace/initiators"' in source
+        # После наполнения селект обязан разблокироваться, а список — грузиться
+        # сразу после проверки сессии.
+        assert "select.disabled = false" in source
+        assert 'searchInitiators("")' in source
 
 
 class TestSessionFlow:

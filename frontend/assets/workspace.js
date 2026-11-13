@@ -587,6 +587,9 @@ var Workspace = (function () {
 
   /* -- создание заявки от имени сотрудника ----------------------------- */
   var initiatorSearchTimer = null;
+  // Номер последнего запроса: ответы приходят не по порядку, устаревший
+  // не должен перезаписывать свежий список (и сбрасывать выбор).
+  var initiatorRequestSeq = 0;
 
   function loadCreateCategories() {
     return Api.get("/categories").then(function (categories) {
@@ -611,8 +614,14 @@ var Workspace = (function () {
     if (query) {
       path += "?q=" + encodeURIComponent(query);
     }
+    var seq = ++initiatorRequestSeq;
     return Api.get(path).then(function (items) {
+      if (seq !== initiatorRequestSeq) {
+        return;
+      }
       var select = el("initiator-select");
+      // Селект наполняется по мере поиска: держать его disabled нельзя.
+      select.disabled = false;
       clear(select);
       var placeholder = tag("option", null, "Выберите сотрудника");
       placeholder.value = "";
@@ -685,12 +694,9 @@ var Workspace = (function () {
       category_id: categoryId
     }, file).then(function (ticket) {
       el("create-form").reset();
-      var select = el("initiator-select");
-      clear(select);
-      var placeholder = tag("option", null, "Выберите сотрудника");
-      placeholder.value = "";
-      select.appendChild(placeholder);
-      syncCreateSubmit();
+      // Список инициаторов возвращаем к полному, чтобы следующую заявку
+      // можно было создать без повторного поиска.
+      searchInitiators("");
       el("create-status").textContent = "Заявка №" + ticket.number + " создана";
       notice("Заявка от имени сотрудника отправлена.", null);
       return loadPool();
@@ -1050,11 +1056,14 @@ var Workspace = (function () {
     });
     window.addEventListener("pagehide", stopPolling);
 
-    loadCreateCategories();
     requireStaff().then(function (me) {
       if (!me) {
         return null;
       }
+      // Справочники формы — только после проверки сессии: на гейте
+      // лишний 401 не нужен.
+      loadCreateCategories();
+      searchInitiators("");
       return loadPool().catch(function (error) {
         notice(error.message, "error");
         return null;
