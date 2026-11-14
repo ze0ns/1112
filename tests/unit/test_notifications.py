@@ -233,8 +233,31 @@ class TestScheduling:
         assert real.tasks[0].func is jobs.send_ticket_created
 
 
+class TestTicketLink:
+    def test_applicant_link_points_to_their_page(self, monkeypatch) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
+        ticket = Ticket(id=UUID(int=11), number=1)
+
+        assert jobs.ticket_link(ticket) == f"https://1112.ptgs.ru/?ticket={ticket.id}"
+
+    def test_staff_link_points_to_workspace(self, monkeypatch) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
+        ticket = Ticket(id=UUID(int=12), number=1)
+
+        assert jobs.ticket_link(ticket, staff=True) == (
+            f"https://1112.ptgs.ru/workspace/?ticket={ticket.id}"
+        )
+
+    def test_trailing_slash_in_base_url_is_not_doubled(self, monkeypatch) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "http://localhost:8000/")
+        ticket = Ticket(id=UUID(int=13), number=1)
+
+        assert jobs.ticket_link(ticket) == f"http://localhost:8000/?ticket={ticket.id}"
+
+
 class TestRecipients:
-    async def test_new_ticket_goes_to_it_mailbox(self, factory, reset_smtp) -> None:
+    async def test_new_ticket_goes_to_it_mailbox(self, factory, reset_smtp, monkeypatch) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
         ids = await seed(factory)
 
         await jobs.send_ticket_created(str(ids["ticket_id"]))
@@ -249,8 +272,15 @@ class TestRecipients:
         assert "Кадры" in mail["text"] and "+7 495 123-45-67" in mail["text"]
         assert "С 3 этажа" in mail["text"]
         assert f"Номер заявки: №{ids['ticket_number']}" in mail["text"]
+        assert (
+            f"Открыть заявку: https://1112.ptgs.ru/workspace/?ticket={ids['ticket_id']}"
+            in mail["text"]
+        )
 
-    async def test_staff_message_recipient_is_the_applicant(self, factory, reset_smtp) -> None:
+    async def test_staff_message_recipient_is_the_applicant(
+        self, factory, reset_smtp, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
         ids = await seed(factory)
         async with factory() as session:
             message = await MessageRepository(session).add(
@@ -269,8 +299,12 @@ class TestRecipients:
         assert mail["to"] == "ivanov@corp.local"
         assert "ответ по заявке" in mail["subject"]
         assert "Проверьте кабель питания" in mail["text"]
+        assert f"Открыть заявку: https://1112.ptgs.ru/?ticket={ids['ticket_id']}" in mail["text"]
 
-    async def test_applicant_message_recipient_is_the_assignee(self, factory, reset_smtp) -> None:
+    async def test_applicant_message_recipient_is_the_assignee(
+        self, factory, reset_smtp, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
         ids = await seed(factory)
         async with factory() as session:
             message = await MessageRepository(session).add(
@@ -290,8 +324,13 @@ class TestRecipients:
         assert "сообщение по заявке" in mail["subject"]
         assert "Иванов Иван" in mail["text"]
         assert "Не помогло" in mail["text"]
+        assert (
+            f"Открыть заявку: https://1112.ptgs.ru/workspace/?ticket={ids['ticket_id']}"
+            in mail["text"]
+        )
 
-    async def test_status_change_goes_to_applicant(self, factory, reset_smtp) -> None:
+    async def test_status_change_goes_to_applicant(self, factory, reset_smtp, monkeypatch) -> None:
+        monkeypatch.setattr(jobs.settings, "public_base_url", "https://1112.ptgs.ru")
         ids = await seed(factory)
 
         await jobs.send_status_changed(str(ids["ticket_id"]), "new", "in_progress")
@@ -300,6 +339,7 @@ class TestRecipients:
         assert mail["to"] == "ivanov@corp.local"
         assert "new → in_progress" in mail["text"]
         assert "Пётр Петров" in mail["text"]
+        assert f"Открыть заявку: https://1112.ptgs.ru/?ticket={ids['ticket_id']}" in mail["text"]
 
     async def test_status_change_without_assignee(self, factory, reset_smtp) -> None:
         ids = await seed(factory, assign_ticket=False)

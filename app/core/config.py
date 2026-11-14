@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     sso_shared_secret: str | None = None
     cors_origins: str = ""
 
+    #: Базовый URL публичного сайта: прямые ссылки на заявки в письмах.
+    #: Хвостовой слэш нормализуется при построении ссылки.
+    public_base_url: str = "https://1112.ptgs.ru"
+
     admin_login: str = "odmin"
     admin_password: str = ""
 

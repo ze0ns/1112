@@ -721,14 +721,38 @@ var Workspace = (function () {
     });
   }
 
+  /* -- прямая ссылка ?ticket= --------------------------------------------- */
+  var TICKET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function ticketIdFromUrl() {
+    var id = new URLSearchParams(window.location.search).get("ticket");
+    return id && TICKET_ID_PATTERN.test(id) ? id : null;
+  }
+
+  // Текущая заявка живёт в адресной строке, чтобы ссылку можно было скопировать:
+  // replaceState не создаёт записи истории, кнопки «назад/вперёд» не трогает.
+  function updateTicketUrl(ticketId) {
+    var params = new URLSearchParams(window.location.search);
+    if (ticketId) {
+      params.set("ticket", ticketId);
+    } else {
+      params.delete("ticket");
+    }
+    var query = params.toString();
+    window.history.replaceState(null, "",
+      window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+  }
+
   function refreshSelected() {
     if (!state.selected) {
       return Promise.resolve(null);
     }
     return fetchDetail(state.selected).catch(function (error) {
-      if (error.status === 404) {
+      // Удалённая заявка: закрываем карточку и убираем мёртвую ссылку.
+      if (error.status === 404 || error.status === 403) {
         state.selected = null;
         renderDetail(null);
+        updateTicketUrl(null);
       }
     });
   }
@@ -740,9 +764,15 @@ var Workspace = (function () {
       state.detailTab = "ticket";
     }
     state.selected = ticketId;
+    updateTicketUrl(ticketId);
     return fetchDetail(ticketId).catch(function (error) {
       notice(error.message, "error");
       stopPolling();
+      if (error.status === 403 || error.status === 404) {
+        state.selected = null;
+        renderDetail(null);
+        updateTicketUrl(null);
+      }
     });
   }
 
@@ -887,6 +917,7 @@ var Workspace = (function () {
     stopPolling();
     state.me = null;
     state.selected = null;
+    updateTicketUrl(null);
     renderDetail(null);
     var list = el("ticket-list");
     if (list) {
@@ -1066,6 +1097,13 @@ var Workspace = (function () {
       searchInitiators("");
       return loadPool().catch(function (error) {
         notice(error.message, "error");
+        return null;
+      }).then(function () {
+        // Прямая ссылка из письма: после входа сразу открываем заявку.
+        var id = ticketIdFromUrl();
+        if (id && state.selected !== id) {
+          return openTicket(id);
+        }
         return null;
       });
     });

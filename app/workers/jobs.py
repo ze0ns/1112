@@ -16,6 +16,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import IntegrationError
 from app.core.logging import get_logger
 from app.infrastructure.db.models import Employee, Ticket, TicketMessage, User
@@ -57,6 +58,19 @@ def person_name(first: str, last: str, middle: str, fallback: str) -> str:
     return name or fallback
 
 
+def ticket_link(ticket: Ticket, *, staff: bool = False) -> str:
+    """Прямая ссылка на карточку заявки в браузере.
+
+    Заявитель открывает её на своей странице (``/``), ИТ-отдел — на рабочем
+    месте (``/workspace/``); обе страницы понимают параметр ``ticket`` и после
+    SSO показывают именно эту заявку. Базовый URL из настроек; хвостовой
+    слэш нормализуется, чтобы ссылка не дала ``//?ticket=``.
+    """
+    base = settings.public_base_url.rstrip("/") or "https://1112.ptgs.ru"
+    path = "/workspace/" if staff else "/"
+    return f"{base}{path}?ticket={ticket.id}"
+
+
 # -- письма ---------------------------------------------------------------
 def created_mail(ticket: Ticket, recipient: str) -> Mail:
     author = ticket.employee
@@ -79,6 +93,7 @@ def created_mail(ticket: Ticket, recipient: str) -> Mail:
                 _excerpt(ticket.description),
                 "",
                 f"Номер заявки: №{ticket.number}",
+                f"Открыть заявку: {ticket_link(ticket, staff=True)}",
             )
         ),
     )
@@ -95,6 +110,7 @@ def status_changed_mail(ticket: Ticket, old: str, new: str) -> Mail:
                 "",
                 f"Исполнитель: {assignee.full_name if assignee else 'ещё не назначен'}",
                 f"Номер заявки: №{ticket.number}",
+                f"Открыть заявку: {ticket_link(ticket)}",
             )
         ),
     )
@@ -113,6 +129,7 @@ def staff_answer_mail(ticket: Ticket, message: TicketMessage) -> Mail:
                 "",
                 "Чтобы дополнить заявку, ответьте в чате на её странице.",
                 f"Номер заявки: №{ticket.number}",
+                f"Открыть заявку: {ticket_link(ticket)}",
             )
         ),
     )
@@ -133,6 +150,7 @@ def applicant_message_mail(ticket: Ticket, message: TicketMessage) -> Mail:
                 _excerpt(message.body),
                 "",
                 f"Номер заявки: №{ticket.number}",
+                f"Открыть заявку: {ticket_link(ticket, staff=True)}",
             )
         ),
     )
