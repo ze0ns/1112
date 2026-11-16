@@ -1064,6 +1064,63 @@ class TestAdminEmployees:
         assert response.status_code == 200
         assert response.json()["manual_fields"] == []
 
+    async def test_admin_can_remove_employee_from_phonebook(
+        self, client: AsyncClient, admin, employee_factory, session: AsyncSession
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        response = await client.delete(
+            f"/api/admin/employees/{person.id}", headers=bearer(as_staff(admin))
+        )
+
+        assert response.status_code == 204
+        stored = await session.get(Employee, person.id)
+        assert stored is not None
+        assert stored.is_active is False
+        assert "is_active" in stored.manual_fields
+
+    async def test_remove_missing_employee_is_404(
+        self, client: AsyncClient, admin
+    ) -> None:
+        response = await client.delete(
+            f"/api/admin/employees/{UUID(int=0)}", headers=bearer(as_staff(admin))
+        )
+        assert response.status_code == 404
+
+    async def test_admin_can_restore_employee_to_phonebook(
+        self, client: AsyncClient, admin, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+        await client.delete(
+            f"/api/admin/employees/{person.id}", headers=bearer(as_staff(admin))
+        )
+
+        response = await client.post(
+            f"/api/admin/employees/{person.id}/restore", headers=bearer(as_staff(admin))
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["is_active"] is True
+        assert "is_active" not in payload["manual_fields"]
+
+    async def test_remove_and_restore_require_admin(
+        self, client: AsyncClient, admin, engineer, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        engineer_delete = await client.delete(
+            f"/api/admin/employees/{person.id}", headers=bearer(as_staff(engineer))
+        )
+        applicant = await employee_factory(username="applicant")
+        applicant_restore = await client.post(
+            f"/api/admin/employees/{person.id}/restore",
+            headers=bearer(as_applicant(applicant)),
+        )
+
+        assert engineer_delete.status_code == 403
+        assert applicant_restore.status_code == 403
+
     async def test_sync_is_accepted_and_queued_as_background_task(
         self, client: AsyncClient, admin, monkeypatch: pytest.MonkeyPatch
     ) -> None:

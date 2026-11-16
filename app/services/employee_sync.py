@@ -164,6 +164,60 @@ class EmployeeSyncService:
         )
         return employee
 
+    async def remove_from_phonebook(self, employee_id: UUID, *, actor: str) -> Employee:
+        """Убрать карточку из справочника: снять активность и закрепить флаг.
+
+        Жёсткое удаление невозможно: заявки ссылаются на сотрудника через FK
+        RESTRICT (``tickets.employee_id``), а синхронизация по ``username``
+        пересоздала бы удалённую запись при следующем проходе. Поэтому
+        «удаление из справочника» = ``is_active=False`` + закрепление флага в
+        ``manual_fields``: иначе следующий проход AD (учётка активна) вернул
+        бы карточку. Все выборки справочника уже фильтруют по ``is_active``,
+        поэтому разделы и карточки исчезают без изменения запросов. Возврат —
+        :meth:`restore_to_phonebook`.
+        """
+        employee = await self.get(employee_id)
+        if not employee.is_active and "is_active" in (employee.manual_fields or []):
+            return employee  # уже скрыт и закреплен: повторное удаление не меняет состояние
+
+        employee.is_active = False
+        manual = set(employee.manual_fields or [])
+        manual.add("is_active")
+        employee.manual_fields = sorted(manual)
+        await self._employees.save(employee)
+        await self._session.commit()
+        logger.info(
+            "employee removed from phonebook: actor=%s username=%s",
+            actor,
+            employee.username,
+        )
+        return employee
+
+    async def restore_to_phonebook(self, employee_id: UUID, *, actor: str) -> Employee:
+        """Вернуть карточку в справочник: вернуть активность и снять закрепление.
+
+        ``is_active=True`` проставляется явно; флаг убирается из
+        ``manual_fields``, чтобы следующий проход AD снова управлял активностью
+        по каталогу (если учётка отключена в AD — синхронизация честно вернёт
+        ``is_active=False``).
+        """
+        employee = await self.get(employee_id)
+        if employee.is_active and "is_active" not in (employee.manual_fields or []):
+            return employee  # уже показывается и не закреплено: менять нечего
+
+        employee.is_active = True
+        employee.manual_fields = [
+            field for field in (employee.manual_fields or []) if field != "is_active"
+        ]
+        await self._employees.save(employee)
+        await self._session.commit()
+        logger.info(
+            "employee restored to phonebook: actor=%s username=%s",
+            actor,
+            employee.username,
+        )
+        return employee
+
     async def sync_all(self) -> SyncResult:
         """Один проход каталога. Исключение = никаких записей в БД."""
         ldap_config = await self._connection_data()

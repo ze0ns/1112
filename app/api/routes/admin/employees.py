@@ -69,6 +69,35 @@ async def reset_employee_manual_fields(
     return await service.reset_manual(employee_id, actor=principal.name)
 
 
+@router.delete("/{employee_id}", status_code=204, summary="Удалить из справочника")
+async def delete_employee(
+    employee_id: UUID,
+    principal: AdminDep,
+    service: EmployeeSyncDep,
+) -> None:
+    """Снять активность и закрепить флаг: карточка исчезает из всех разделов.
+
+    Жёсткого удаления нет — заявки ссылаются на сотрудника (FK RESTRICT), а AD
+    пересоздал бы удалённую запись. Возврат — ``POST /{employee_id}/restore``.
+    """
+    await service.remove_from_phonebook(employee_id, actor=principal.name)
+    return None
+
+
+@router.post(
+    "/{employee_id}/restore",
+    response_model=EmployeeRead,
+    summary="Вернуть в справочник",
+)
+async def restore_employee(
+    employee_id: UUID,
+    principal: AdminDep,
+    service: EmployeeSyncDep,
+) -> Employee:
+    """Вернуть активность и снять закрепление: карточка снова в разделах."""
+    return await service.restore_to_phonebook(employee_id, actor=principal.name)
+
+
 @router.post(
     "/sync",
     response_model=SyncAccepted,

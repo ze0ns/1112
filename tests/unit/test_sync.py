@@ -11,6 +11,7 @@ import json
 import threading
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 import app.cli as cli_module
 from app.core.crypto import encrypt_secret
-from app.core.exceptions import IntegrationError
+from app.core.exceptions import IntegrationError, NotFound
 from app.infrastructure.db.models import (
     ADConfiguration,
     Employee,
@@ -615,6 +616,84 @@ class TestEmployeeSync:
         with pytest.raises(IntegrationError, match="не настроен"):
             await sync_service.sync_all()
         assert directory.clients_created == 0
+
+
+class TestPhonebookRemoval:
+    """«Удаление из справочника» = is_active=False + закрепление; возврат — restore."""
+
+    async def test_remove_deactivates_and_pins(
+        self, sync_service: EmployeeSyncService, session: AsyncSession, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        result = await sync_service.remove_from_phonebook(person.id, actor="odmin")
+
+        assert result.is_active is False
+        assert "is_active" in result.manual_fields
+        stored = await session.scalar(select(Employee).where(Employee.username == "petrov"))
+        assert stored is not None and stored.is_active is False
+
+    async def test_remove_survives_an_ad_pass(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        directory: DirectoryController,
+        employee_factory,
+    ) -> None:
+        """Закреплённое удаление переживает проход каталога (учётка активна в AD)."""
+        await ConfigRepository(session).upsert_ad(ad_values())
+        person = await employee_factory(username="petrov")
+        await sync_service.remove_from_phonebook(person.id, actor="odmin")
+        # Профиль AD совпадает с карточкой, кроме активности: только is_active
+        # «приходит» из каталога, но поле закреплено — проход его не трогает.
+        directory.users = [
+            ldap_user(
+                username="petrov",
+                first_name=person.first_name,
+                last_name=person.last_name,
+                email=person.email,
+                department=None,
+                phone=None,
+                is_active=True,
+            )
+        ]
+
+        result = await sync_service.sync_all()
+
+        assert person.is_active is False  # AD сказал «активен», но закрепление победил
+        assert "is_active" in person.manual_fields
+        assert result.unchanged == 1 and result.deactivated == 0
+
+    async def test_restore_reactivates_and_unpins(
+        self, sync_service: EmployeeSyncService, session: AsyncSession, employee_factory
+    ) -> None:
+        person = await employee_factory(username="petrov")
+        await sync_service.remove_from_phonebook(person.id, actor="odmin")
+
+        result = await sync_service.restore_to_phonebook(person.id, actor="odmin")
+
+        assert result.is_active is True
+        assert "is_active" not in result.manual_fields
+
+    async def test_restore_is_idempotent_when_already_visible(
+        self,
+        sync_service: EmployeeSyncService,
+        session: AsyncSession,
+        employee_factory,
+        commits: dict[str, int],
+    ) -> None:
+        person = await employee_factory(username="petrov")
+
+        result = await sync_service.restore_to_phonebook(person.id, actor="odmin")
+
+        assert result.is_active is True
+        assert commits["count"] == 0  # не было закрепления — коммита не случилось
+
+    async def test_remove_missing_employee_is_not_found(
+        self, sync_service: EmployeeSyncService
+    ) -> None:
+        with pytest.raises(NotFound):
+            await sync_service.remove_from_phonebook(UUID(int=0), actor="odmin")
 
 
 class TestNodeAssignment:

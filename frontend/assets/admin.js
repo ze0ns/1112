@@ -782,6 +782,41 @@ var Admin = (function () {
       renderEmployeeEditor(row, employee);
     });
     line.appendChild(edit);
+
+    if (employee.is_active) {
+      var remove = button(
+        "Удалить",
+        "px-2 py-1 rounded border border-red-300 text-red-700 text-sm hover:bg-red-50"
+      );
+      remove.title = "Скрыть из всех разделов справочника; вернуть — кнопка «Вернуть»";
+      remove.addEventListener("click", function () {
+        run(
+          remove,
+          Api.deleteJson("/admin/employees/" + encodeURIComponent(employee.id)),
+          "Сотрудник скрыт из справочника"
+        ).then(function (result) {
+          loadEmployees();
+        });
+      });
+      line.appendChild(remove);
+    } else {
+      var restore = button(
+        "Вернуть",
+        "px-2 py-1 rounded border border-emerald-300 text-emerald-700 text-sm hover:bg-emerald-50"
+      );
+      restore.title = "Вернуть карточку в разделы справочника";
+      restore.addEventListener("click", function () {
+        run(
+          restore,
+          Api.postJson("/admin/employees/" + encodeURIComponent(employee.id) + "/restore", {}),
+          "Сотрудник возвращён в справочник"
+        ).then(function (result) {
+          loadEmployees();
+        });
+      });
+      line.appendChild(restore);
+    }
+
     row.appendChild(line);
   }
 
