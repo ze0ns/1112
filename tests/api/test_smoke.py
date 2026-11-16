@@ -176,6 +176,7 @@ class TestRouteTable:
             "/workspace/config",
             "/workspace/phonebook",
             "/phonebook",
+            "/phonebook/print",
         }
         assert set(PAGES.values()) == {
             "index.html",
@@ -184,6 +185,7 @@ class TestRouteTable:
             "workspace/admin.html",
             "workspace/phonebook.html",
             "phonebook.html",
+            "phonebook-print.html",
         }
 
 

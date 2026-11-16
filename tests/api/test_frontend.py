@@ -796,3 +796,45 @@ class TestPublicPhonebookPage:
         assert 'href="/phonebook"' in applicant
         assert 'href="/workspace/phonebook"' in pool
         assert 'href="/phonebook"' in pool
+
+
+class TestPrintablePhonebookPage:
+    """Форма для печати (/phonebook/print): дерево разделов и отделов строками.
+
+    Страница открыта без авторизации, как и сам справочник: новый API-контракт
+    не вводится — документ собирается из /phonebook/sections и /phonebook/page,
+    порядок разделов, отделов и карточек решает сервер. Столбцы формы:
+    ФИО — Должность — адрес эл.почты — телефон.
+    """
+
+    async def test_print_page_is_served_without_auth(self, live_client: AsyncClient) -> None:
+        page = await live_client.get("/phonebook/print")
+
+        assert page.status_code == 200
+        assert "/assets/api.js" in page.text
+        # Публичная страница не хранит ни один токен.
+        assert "data-token-key" not in page.text
+        assert "helpdesk_staff_token" not in page.text
+
+    def test_print_document_reuses_the_public_endpoints(self) -> None:
+        html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+
+        assert 'Api.get("/phonebook/sections")' in html
+        assert '"/phonebook/page?organization=" + encodeURIComponent(key)' in html
+
+    def test_print_columns_match_the_contract(self) -> None:
+        html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+
+        for column in ("ФИО", "Должность", "Адрес эл.почты", "Телефон"):
+            assert column in html, column
+
+    def test_print_button_calls_window_print(self) -> None:
+        html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+
+        assert 'id="print"' in html
+        assert "window.print()" in html
+
+    def test_phonebook_page_links_to_the_print_form(self) -> None:
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+
+        assert 'href="/phonebook/print"' in html
