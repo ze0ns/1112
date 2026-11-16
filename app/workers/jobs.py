@@ -292,20 +292,34 @@ async def send_status_changed(ticket_id: str, old: str, new: str) -> None:
         await _deliver(settings, status_changed_mail(ticket, old, new))
 
 
+#: Защита от наложения проходов: кнопка админа и расписание зовут один вызов,
+#: а обход AD не должен идти дважды одновременно.
+_ad_sync_in_progress = False
+
+
 async def run_employee_sync() -> None:
     """Синхронизация справочника в фоне: своя сессия, наружу не бросаем.
 
     ``sync_and_record`` сам откатывает транзакцию и записывает причину сбоя в
     ``ad_configuration`` — админ увидит её в интерфейсе, а фоновая задача не
-    должна ронять воркер Starlette.
+    должна ронять воркер Starlette. Повторный вызов во время прохода (кнопка
+    админа поверх тика расписания) пропускается: AD дёргается один раз.
     """
-    async with SessionFactory() as session:
-        service = EmployeeSyncService(
-            session, EmployeeRepository(session), ConfigRepository(session)
-        )
-        try:
-            result = await service.sync_and_record()
-        except Exception as exc:  # noqa: BLE001 - статус уже записан сервисом
-            logger.warning("background AD sync failed: %s", type(exc).__name__)
-            return
-        logger.info("background AD sync finished: %s", result.as_dict())
+    global _ad_sync_in_progress
+    if _ad_sync_in_progress:
+        logger.info("AD sync skipped: previous pass still running")
+        return
+    _ad_sync_in_progress = True
+    try:
+        async with SessionFactory() as session:
+            service = EmployeeSyncService(
+                session, EmployeeRepository(session), ConfigRepository(session)
+            )
+            try:
+                result = await service.sync_and_record()
+            except Exception as exc:  # noqa: BLE001 - статус уже записан сервисом
+                logger.warning("background AD sync failed: %s", type(exc).__name__)
+                return
+            logger.info("background AD sync finished: %s", result.as_dict())
+    finally:
+        _ad_sync_in_progress = False

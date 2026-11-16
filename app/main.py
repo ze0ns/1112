@@ -27,6 +27,7 @@ from app.core.config import settings
 from app.core.exceptions import NotFound, register_error_handlers
 from app.core.logging import get_logger, setup_logging
 from app.infrastructure.db.session import check_database, engine
+from app.workers import scheduler
 
 logger = get_logger(__name__)
 
@@ -78,9 +79,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             "applicant dev login is enabled via GET /api/auth/sso?username=<login>; "
             "do not expose this instance outside a trusted network"
         )
+    scheduler.start()
     try:
         yield
     finally:
+        await scheduler.stop()
         await engine.dispose()
         logger.info("database pool disposed")
 

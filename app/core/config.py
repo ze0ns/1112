@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     #: Хвостовой слэш нормализуется при построении ссылки.
     public_base_url: str = "https://1112.ptgs.ru"
 
+    #: Автоматическая синхронизация справочника с AD: интервал проходов
+    #: в минутах; 0 — расписание отключено (кнопка админа продолжает работать).
+    ad_sync_interval_minutes: int = Field(default=60, ge=0)
+
     admin_login: str = "odmin"
     admin_password: str = ""
 
