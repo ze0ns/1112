@@ -207,3 +207,62 @@ class TestPhonebook:
         await employee_factory(username="e", department=None)
 
         assert await repo.departments() == ["Finance", "IT"]
+
+
+class TestLayoutShiftSearch:
+    """Запрос, набранный не тем раскладом клавиатуры, находит кирилличное ФИО.
+
+    Все три поиска (админский список, рабочее место, публичный справочник)
+    проходят через те же условия, поэтому проверяются три точки входа
+    репозитория: ``list``, ``phonebook`` и ``phonebook_without_node``.
+    """
+
+    async def test_admin_list_finds_shifted_name(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="petrov", first_name="Иван", last_name="Петров")
+        await employee_factory(username="smirnov", first_name="Анна", last_name="Смирнова")
+
+        items, total = await repo.list(q="gtnhjd", page=1, size=20)
+
+        assert total == 1
+        assert items[0].username == "petrov"
+
+    async def test_shifted_query_is_case_insensitive(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="petrov", last_name="Петров")
+
+        _, total = await repo.list(q="GTNHJD", page=1, size=20)
+
+        assert total == 1
+
+    async def test_shifted_query_does_not_match_unrelated_rows(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="smirnov", last_name="Смирнова")
+
+        _, total = await repo.list(q="gtnhjd", page=1, size=20)
+
+        assert total == 0
+
+    async def test_workspace_phonebook_finds_shifted_name(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="petrov", last_name="Петров")
+        await employee_factory(username="other", last_name="Другов")
+
+        items, total = await repo.phonebook(q="gtnhjd")
+
+        assert total == 1
+        assert items[0].username == "petrov"
+
+    async def test_public_phonebook_finds_shifted_name(
+        self, repo: EmployeeRepository, employee_factory
+    ) -> None:
+        await employee_factory(username="petrov", last_name="Петров")
+
+        items, total = await repo.phonebook_without_node(q="gtnhjd")
+
+        assert total == 1
+        assert items[0].username == "petrov"

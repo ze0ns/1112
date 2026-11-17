@@ -171,6 +171,20 @@ class TestPublicEntries:
         assert "is_active" not in item
         assert "last_synced_at" not in item
 
+    async def test_layout_shifted_query_finds_cyrillic_name(
+        self, api_client: AsyncClient, employee_factory
+    ) -> None:
+        """«gtnhjd» — это «петров», набранный не тем раскладом клавиатуры."""
+        await employee_factory(username="petrov", last_name="Петров")
+        await employee_factory(username="smirnov", last_name="Смирнова")
+
+        payload = (
+            await api_client.get("/api/phonebook/entries", params={"q": "gtnhjd"})
+        ).json()
+
+        assert payload["total"] == 1
+        assert payload["items"][0]["display_name"].startswith("Петров")
+
     async def test_node_filter_includes_subtree(
         self,
         api_client: AsyncClient,

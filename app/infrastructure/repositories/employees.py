@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Employee
-from app.infrastructure.repositories.search import ILIKE_ESCAPE, escape_ilike, like_pattern
+from app.infrastructure.repositories.search import (
+    ILIKE_ESCAPE,
+    escape_ilike,
+    layout_shift,
+    like_pattern,
+)
 
 #: Псевдо-путь для сотрудников без отдела. Настоящий путь из AD не может быть
 #: пустым, поэтому значение не конфликтует с данными каталога.
@@ -38,6 +43,53 @@ def phone_digits(value: str) -> str:
     форматирования (или наоборот — вставил скобки и дефисы из письма).
     """
     return "".join(char for char in value if char.isdigit())
+
+
+#: Поля карточки, по которым идёт поиск в справочнике (карточка + заметка).
+PHONEBOOK_SEARCH_FIELDS = (
+    Employee.username,
+    Employee.first_name,
+    Employee.last_name,
+    Employee.department,
+    Employee.position,
+    Employee.email,
+    Employee.phone,
+    Employee.mobile_phone,
+    Employee.note,
+    Employee.messenger,
+)
+
+#: Поля каталога для поиска в админском списке: карточка без заметки.
+LIST_SEARCH_FIELDS = (
+    Employee.username,
+    Employee.first_name,
+    Employee.last_name,
+    Employee.department,
+    Employee.position,
+    Employee.email,
+    Employee.phone,
+    Employee.mobile_phone,
+    Employee.messenger,
+)
+
+
+def _search_patterns(query: str) -> list[str]:
+    """Паттерны ILIKE для запроса: как набран + вариант с другим раскладом.
+
+    Пользователь, набравший «gtnhjd» на русской клавиатуре, ищет «петров»:
+    второй паттерн даёт совпадение по кирилличному ФИО, набранному не тем
+    раскладом клавиатуры.
+    """
+    patterns = [like_pattern(query)]
+    shifted = layout_shift(query)
+    if shifted is not None:
+        patterns.append(like_pattern(shifted))
+    return patterns
+
+
+def _ilike_matches(query: str, fields: tuple[Any, ...]) -> list[Any]:
+    """Совпадения по каждому полю для каждого паттерна запроса."""
+    return [field.ilike(pattern) for pattern in _search_patterns(query) for field in fields]
 
 
 #: Корзина для сотрудников без «порядка»: справочник 1–100 всегда раньше,
@@ -84,20 +136,7 @@ class EmployeeRepository:
         params = PageParams(page=page, size=size)
         conditions: list[Any] = []
         if q and q.strip():
-            pattern = like_pattern(q)
-            conditions.append(
-                or_(
-                    Employee.username.ilike(pattern),
-                    Employee.first_name.ilike(pattern),
-                    Employee.last_name.ilike(pattern),
-                    Employee.department.ilike(pattern),
-                    Employee.position.ilike(pattern),
-                    Employee.email.ilike(pattern),
-                    Employee.phone.ilike(pattern),
-                    Employee.mobile_phone.ilike(pattern),
-                    Employee.messenger.ilike(pattern),
-                )
-            )
+            conditions.append(or_(*_ilike_matches(q, LIST_SEARCH_FIELDS)))
 
         total = await self._session.scalar(
             select(func.count()).select_from(Employee).where(*conditions)
@@ -135,19 +174,7 @@ class EmployeeRepository:
             conditions.append(Employee.organization == organization.strip())
 
         if q and q.strip():
-            pattern = like_pattern(q)
-            matches = [
-                Employee.username.ilike(pattern),
-                Employee.first_name.ilike(pattern),
-                Employee.last_name.ilike(pattern),
-                Employee.department.ilike(pattern),
-                Employee.position.ilike(pattern),
-                Employee.email.ilike(pattern),
-                Employee.phone.ilike(pattern),
-                Employee.mobile_phone.ilike(pattern),
-                Employee.note.ilike(pattern),
-                Employee.messenger.ilike(pattern),
-            ]
+            matches = list(_ilike_matches(q, PHONEBOOK_SEARCH_FIELDS))
             digits = phone_digits(q)
             if digits:
                 matches.append(
@@ -222,19 +249,7 @@ class EmployeeRepository:
         """Условия поиска по контактам; пустой запрос совпадений не даёт."""
         if not (q and q.strip()):
             return []
-        pattern = like_pattern(q)
-        matches: list[Any] = [
-            Employee.username.ilike(pattern),
-            Employee.first_name.ilike(pattern),
-            Employee.last_name.ilike(pattern),
-            Employee.department.ilike(pattern),
-            Employee.position.ilike(pattern),
-            Employee.email.ilike(pattern),
-            Employee.phone.ilike(pattern),
-            Employee.mobile_phone.ilike(pattern),
-            Employee.note.ilike(pattern),
-            Employee.messenger.ilike(pattern),
-        ]
+        matches = _ilike_matches(q, PHONEBOOK_SEARCH_FIELDS)
         digits = phone_digits(q)
         if digits:
             matches.append(
