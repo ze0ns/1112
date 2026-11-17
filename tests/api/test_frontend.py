@@ -315,6 +315,8 @@ class TestWorkspacePages:
         assert 'return "/workspace/phonebook?" + params.toString()' in script
         assert "textContent" in script
         assert "innerHTML" not in script
+        # Добавочный — SIP-абонент АТС, мобильный остаётся звонком по номеру.
+        assert "sip.ptgs.ru" in script
         assert "tel:" in script
         assert 'href="/workspace/phonebook"' in pool
 
@@ -565,9 +567,10 @@ class TestApplicantTicketCard:
         assert '"/take"' not in script
         assert '"/close"' not in script
         assert '"/assign"' not in script
-        # Контакты исполнителя и заявителя — ссылками, как в рабочем месте.
+        # Контакты исполнителя и заявителя — ссылками, как в рабочем месте;
+        # рабочий телефон — SIP-абонент АТС.
         assert 'person.email ? "mailto:" + person.email' in script
-        assert "telHref(person.phone)" in script
+        assert "sipHref(person.phone)" in script
 
 
 class TestAdminPages:
@@ -714,6 +717,18 @@ class TestPublicPhonebookPage:
         assert 'Api.get("/phonebook/tree"' not in script
         assert "/admin/phonebook/nodes" not in script
         assert "id=\"node\"" not in html
+
+    def test_employee_card_phone_is_a_sip_link(self) -> None:
+        """Рабочий телефон в карточке — sip:НОМЕР@sip.ptgs.ru, сотовый и шапка — tel:."""
+        script = (ASSETS / "directory.js").read_text(encoding="utf-8")
+        hint = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+        staff_hint = (WORKSPACE / "phonebook.html").read_text(encoding="utf-8")
+
+        assert "sip:" in script and "sip.ptgs.ru" in script
+        # Сотовый и телефон организации — обычные звонки, не добавочные АТС.
+        assert script.count("tel:") >= 2
+        assert "sip:НОМЕР@sip.ptgs.ru" in hint
+        assert "sip:НОМЕР@sip.ptgs.ru" in staff_hint
 
     def test_sections_and_page_are_loaded_from_the_api(self) -> None:
         script = (ASSETS / "directory.js").read_text(encoding="utf-8")

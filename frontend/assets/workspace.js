@@ -129,13 +129,14 @@ var Workspace = (function () {
     return (first + second).toUpperCase();
   }
 
-  function telHref(phone) {
+  function sipHref(phone) {
     var value = String(phone || "").trim();
     var digits = value.replace(/[^\d]/g, "");
     if (!digits) {
       return "";
     }
-    return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
+    // Рабочий номер открывается в телефонии как SIP-абонент АТС.
+    return "sip:" + (value.charAt(0) === "+" ? "+" : "") + digits + "@sip.ptgs.ru";
   }
 
   function isAdmin() {
@@ -353,7 +354,7 @@ var Workspace = (function () {
       ["Сотрудник", person.display_name || person.username || "—", null],
       ["Логин домена", person.username || "—", null],
       ["E-mail", person.email || "не указан", person.email ? "mailto:" + person.email : null],
-      ["Телефон", person.phone || "не указан", person.phone ? telHref(person.phone) : null],
+      ["Телефон", person.phone || "не указан", person.phone ? sipHref(person.phone) : null],
       ["Подразделение", person.department || "—", null]
     ].forEach(function (pair) {
       var line = tag("div", "flex gap-2");

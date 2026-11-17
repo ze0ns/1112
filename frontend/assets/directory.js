@@ -262,6 +262,12 @@ var Directory = (function () {
     return "tel:" + String(value).replace(/[^\d+]/g, "");
   }
 
+  /* Рабочий номер — абонент АТС: sip:НОМЕР@sip.ptgs.ru (сотовый остаётся tel:). */
+  function sipHref(value) {
+    var digits = String(value || "").replace(/[^\d+]/g, "");
+    return digits ? "sip:" + digits + "@sip.ptgs.ru" : "";
+  }
+
   /* «telegram:имя», «tg:имя», «wa:+7…», «skype:логин», «viber:+7…» */
   function messengerHref(token) {
     var idx = token.indexOf(":");
@@ -306,7 +312,7 @@ var Directory = (function () {
 
     var details = tag("div", "space-y-0.5");
     if (entry.phone) {
-      details.appendChild(detailRow("☎", entry.phone, telHref(entry.phone)));
+      details.appendChild(detailRow("☎", entry.phone, sipHref(entry.phone)));
     }
     if (entry.mobile_phone) {
       details.appendChild(detailRow("✆", entry.mobile_phone, telHref(entry.mobile_phone)));

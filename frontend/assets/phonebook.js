@@ -100,6 +100,16 @@ var Phonebook = (function () {
     return "tel:" + (value.charAt(0) === "+" ? "+" : "") + digits;
   }
 
+  /* Добавочный — абонент АТС: sip:НОМЕР@sip.ptgs.ru (мобильный остаётся tel:). */
+  function sipHref(phone) {
+    var value = String(phone || "").trim();
+    var digits = value.replace(/[^\d]/g, "");
+    if (!digits) {
+      return "";
+    }
+    return "sip:" + (value.charAt(0) === "+" ? "+" : "") + digits + "@sip.ptgs.ru";
+  }
+
   /* Формат демо-справочника: «telegram:login», «wa:+7…», «skype:login». */
   function messengerHref(value) {
     var text = String(value || "").trim();
@@ -410,10 +420,10 @@ var Phonebook = (function () {
 
     var phones = tag("div", "space-y-1");
     if (person.phone) {
-      phones.appendChild(phoneLine("Добавочный", person.phone, true));
+      phones.appendChild(phoneLine("Добавочный", person.phone, true, sipHref(person.phone)));
     }
     if (person.mobile_phone) {
-      phones.appendChild(phoneLine("Мобильный", person.mobile_phone, false));
+      phones.appendChild(phoneLine("Мобильный", person.mobile_phone, false, telHref(person.mobile_phone)));
     }
     if (!phones.firstChild) {
       phones.appendChild(tag("p", "text-sm text-slate-400", "Телефон не указан"));
@@ -467,7 +477,7 @@ var Phonebook = (function () {
     return item;
   }
 
-  function phoneLine(label, value, primary) {
+  function phoneLine(label, value, primary, href) {
     var row = tag("div", "flex items-center gap-2 min-w-0");
     row.appendChild(tag("span", "shrink-0 text-[11px] uppercase tracking-wide text-slate-400 w-20",
       label));
@@ -476,7 +486,7 @@ var Phonebook = (function () {
       (primary ? "text-base" : "text-sm") + " font-semibold text-blue-700 hover:underline truncate",
       value
     );
-    phone.href = telHref(value);
+    phone.href = href;
     row.appendChild(phone);
     var copy = tag("button",
       "shrink-0 text-[11px] px-1.5 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-50 no-print",
@@ -792,6 +802,7 @@ var Phonebook = (function () {
       return state;
     },
     telHref: telHref,
+    sipHref: sipHref,
     treeNode: treeNode
   };
 })();
