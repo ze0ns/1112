@@ -11,6 +11,7 @@ closed`` (close), ``closed -> in_progress`` — только сообщение�
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,8 +83,18 @@ class TicketWorkflowService:
         logger.info("ticket %s taken by %s", ticket.id, actor.name)
         return await self._detail(ticket.id)
 
-    async def close(self, actor: Principal, ticket_id: UUID) -> Ticket:
-        """Закрыть тикет: только из in_progress и только исполнителю либо админу."""
+    async def close(
+        self,
+        actor: Principal,
+        ticket_id: UUID,
+        worked_hours: Decimal | None = None,
+    ) -> Ticket:
+        """Закрыть тикет: только из in_progress и только исполнителю либо админу.
+
+        ``worked_hours`` — отработанные часы (необязательно): значение ставится
+        только когда передано, при переоткрытии и повторном закрытии старое
+        остаётся до явного указания нового.
+        """
         self._require_staff(actor)
         ticket = await self._locked(ticket_id)
 
@@ -97,6 +108,12 @@ class TicketWorkflowService:
         previous = ticket.status
         ticket.status = TicketStatus.CLOSED
         ticket.closed_at = datetime.now(UTC)
+        if worked_hours is not None:
+            ticket.worked_hours = worked_hours
+
+        details: dict[str, str] = {"from": previous.value, "to": ticket.status.value}
+        if worked_hours is not None:
+            details["worked_hours"] = str(worked_hours)
 
         await add_log(
             self._logs,
@@ -104,7 +121,7 @@ class TicketWorkflowService:
             TicketAction.STATUS_CHANGED,
             actor=actor,
             text=f"Статус изменён: {previous.value} → {ticket.status.value}",
-            details={"from": previous.value, "to": ticket.status.value},
+            details=details,
         )
 
         await self._session.commit()

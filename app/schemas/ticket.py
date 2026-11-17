@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -54,6 +55,26 @@ class TicketAssign(BaseModel):
     assignee_id: UUID
 
 
+class TicketClose(BaseModel):
+    """Закрытие заявки: исполнитель указывает отработанные часы.
+
+    Поле необязательно: заявка может быть закрыта без учёта времени.
+    Значение — до ``9999.99``, точность до четверти часа вполне покрывается
+    двумя знаками после запятой.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    worked_hours: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=9999.99,
+        max_digits=6,
+        decimal_places=2,
+        description="Отработанные часы, например 1.5",
+    )
+
+
 class TicketRead(BaseModel):
     """Пункт списка: связей достаточно, истории нет."""
 
@@ -74,6 +95,8 @@ class TicketRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None = None
+    #: Часы, указанные исполнителем при закрытии (нет — закрыли без учёта).
+    worked_hours: Decimal | None = None
 
 
 class LogRead(BaseModel):

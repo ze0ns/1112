@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, Sequence, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, Sequence, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.db.base import Base
@@ -69,6 +70,11 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     assignee_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    #: Отработанные часы: исполнитель указывает их при закрытии заявки.
+    #: Необязательно (``None`` — закрыли без учёта времени); при переоткрытии
+    #: значение сохраняется и перезаписывается только следующим закрытием.
+    worked_hours: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
 
     category: Mapped[Category] = relationship(lazy="selectin")
     employee: Mapped[Employee] = relationship(lazy="selectin")

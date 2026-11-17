@@ -47,6 +47,7 @@ from app.schemas.phonebook import (
 from app.schemas.ticket import (
     LogRead,
     TicketAssign,
+    TicketClose,
     TicketCreate,
     TicketDetail,
     TicketRead,
@@ -93,6 +94,7 @@ __all__ = [
     "SMTPTestRequest",
     "SMTPTestResult",
     "TicketCreate",
+    "TicketClose",
     "TicketDetail",
     "TicketRead",
     "TicketAssign",

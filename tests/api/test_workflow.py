@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -177,8 +178,46 @@ class TestClose:
             result.closed_at.tzinfo is not None
             and result.closed_at.utcoffset().total_seconds() == 0
         )
+        assert result.worked_hours is None
         assert await actions(session, ticket.id) == [TicketAction.STATUS_CHANGED]
         assert commits["count"] == 1
+
+    async def test_close_records_worked_hours(
+        self, workflow: TicketWorkflowService, session: AsyncSession, in_progress, commits
+    ) -> None:
+        """Исполнитель при закрытии указывает отработанные часы."""
+        ticket, _author, engineer = in_progress
+
+        result = await workflow.close(
+            principal_for_user(engineer), ticket.id, worked_hours=Decimal("1.5")
+        )
+
+        assert result.status is TicketStatus.CLOSED
+        assert result.worked_hours == Decimal("1.50")
+        rows = await LogRepository(session).list_by_ticket(ticket.id)
+        assert rows[-1].details == {
+            "from": "in_progress",
+            "to": "closed",
+            "worked_hours": "1.5",
+        }
+        assert commits["count"] == 1
+
+    async def test_close_without_hours_keeps_previous_value(
+        self,
+        workflow: TicketWorkflowService,
+        messaging: TicketMessageService,
+        in_progress,
+    ) -> None:
+        """Переоткрытие и повторное закрытие без часов не теряет значение."""
+        ticket, author, engineer = in_progress
+
+        await workflow.close(principal_for_user(engineer), ticket.id, Decimal("2"))
+        await messaging.add_employee_message(
+            principal_for_employee(author), ticket.id, MessageCreate(body="Снова сломалось")
+        )
+        result = await workflow.close(principal_for_user(engineer), ticket.id)
+
+        assert result.worked_hours == Decimal("2.00")
 
     async def test_stranger_engineer_cannot_close(
         self, workflow: TicketWorkflowService, in_progress, user_factory

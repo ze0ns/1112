@@ -31,6 +31,7 @@ from app.schemas import (
     Page,
     PhonebookEntry,
     TicketAssign,
+    TicketClose,
     TicketCreate,
     TicketDetail,
     TicketRead,
@@ -180,8 +181,11 @@ async def close_ticket(
     principal: StaffDep,
     workflow: TicketWorkflowDep,
     background_tasks: BackgroundTasks,
+    payload: TicketClose | None = None,
 ) -> Ticket:
-    ticket = await workflow.close(principal, ticket_id)
+    ticket = await workflow.close(
+        principal, ticket_id, payload.worked_hours if payload else None
+    )
     notifications.schedule_status_changed(
         background_tasks, ticket.id, TicketStatus.IN_PROGRESS, TicketStatus.CLOSED
     )

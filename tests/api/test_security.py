@@ -614,6 +614,51 @@ class TestWorkflowConflicts:
 
         assert response.status_code == 409
 
+    async def test_close_with_worked_hours(
+        self, client: AsyncClient, user_factory, ticket_factory
+    ) -> None:
+        """Исполнитель закрывает с отработанными часами; часы видны в карточке."""
+        engineer = await user_factory(login="hours", role=UserRole.ENGINEER)
+        ticket = await ticket_factory(
+            status=TicketStatus.IN_PROGRESS, assignee_id=engineer.id
+        )
+
+        closed = await client.post(
+            f"/api/workspace/tickets/{ticket.id}/close",
+            headers=as_user(engineer),
+            json={"worked_hours": 1.5},
+        )
+        assert closed.status_code == 200
+        assert float(closed.json()["worked_hours"]) == 1.5
+
+        # Старый контракт тоже жив: закрытие без тела по-прежнему 200.
+        again = await client.post(
+            f"/api/workspace/tickets/{ticket.id}/close", headers=as_user(engineer)
+        )
+        assert again.status_code == 409
+
+    async def test_close_rejects_bad_worked_hours(
+        self, client: AsyncClient, user_factory, ticket_factory
+    ) -> None:
+        engineer = await user_factory(login="rejecter", role=UserRole.ENGINEER)
+        ticket = await ticket_factory(
+            status=TicketStatus.IN_PROGRESS, assignee_id=engineer.id
+        )
+
+        for payload in ({"worked_hours": -1}, {"worked_hours": 1.234}):
+            response = await client.post(
+                f"/api/workspace/tickets/{ticket.id}/close",
+                headers=as_user(engineer),
+                json=payload,
+            )
+            assert response.status_code == 422
+
+        assert (
+            await client.get(
+                f"/api/workspace/tickets/{ticket.id}", headers=as_user(engineer)
+            )
+        ).json()["worked_hours"] is None
+
 
 class TestLastAdmin:
     async def test_the_only_admin_cannot_demote_or_disable_themselves(

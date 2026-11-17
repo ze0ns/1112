@@ -379,6 +379,7 @@ class TestOutputSerialization:
             "created_at",
             "updated_at",
             "closed_at",
+            "worked_hours",
         }
 
     def test_ticket_detail_serializes_nested_relations(self) -> None:

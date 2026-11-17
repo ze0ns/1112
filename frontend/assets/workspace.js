@@ -337,7 +337,8 @@ var Workspace = (function () {
       ["Категория", ticket.category ? ticket.category.name : "—"],
       ["Создана", formatDate(ticket.created_at)],
       ["Обновлена", formatDate(ticket.updated_at)],
-      ["Закрыта", ticket.closed_at ? formatDate(ticket.closed_at) : "—"]
+      ["Закрыта", ticket.closed_at ? formatDate(ticket.closed_at) : "—"],
+      ["Отработано", ticket.worked_hours != null ? ticket.worked_hours + " ч" : "—"]
     ].forEach(function (pair) {
       var line = tag("div", "flex gap-2");
       line.appendChild(tag("span", "text-slate-500 w-28 shrink-0", pair[0]));
@@ -492,9 +493,18 @@ var Workspace = (function () {
     var take = el("take");
     var close = el("close");
     var reply = el("reply-submit");
+    var hours = el("close-hours");
 
     take.disabled = !canTake(ticket) || state.busy;
     close.disabled = !canClose(ticket) || state.busy;
+    hours.disabled = !canClose(ticket) || state.busy;
+    if (ticket.worked_hours != null) {
+      // Подставляем прежнее значение (при переоткрытии), чтобы исполнитель
+      // видел его и мог поправить перед повторным закрытием.
+      hours.value = String(ticket.worked_hours).replace(".", ",");
+    } else {
+      hours.value = "";
+    }
     el("reply-body").disabled = !canAnswer(ticket);
     reply.disabled = !canAnswer(ticket) || state.busy;
 
@@ -811,7 +821,7 @@ var Workspace = (function () {
   /* -- действия --------------------------------------------------------- */
   function runAction(promise, successText) {
     state.busy = true;
-    ["take", "close", "reply-submit", "assign"].forEach(function (id) {
+    ["take", "close", "close-hours", "reply-submit", "assign"].forEach(function (id) {
       var node = el(id);
       if (node) {
         node.disabled = true;
@@ -846,8 +856,19 @@ var Workspace = (function () {
     if (!state.selected) {
       return Promise.resolve(null);
     }
+    // Допускаем «1,5» и «1.5»; целое и до двух знаков после запятой —
+    // серверный лимит NUMERIC(6,2) (до 9999.99).
+    var raw = el("close-hours").value.trim().replace(",", ".");
+    var body = {};
+    if (raw) {
+      if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) > 9999.99) {
+        notice("Часы: число от 0 до 9999,99, не более двух знаков после запятой", "error");
+        return Promise.resolve(null);
+      }
+      body.worked_hours = Number(raw);
+    }
     return runAction(
-      Api.postJson("/workspace/tickets/" + encodeURIComponent(state.selected) + "/close", {}),
+      Api.postJson("/workspace/tickets/" + encodeURIComponent(state.selected) + "/close", body),
       "Заявка закрыта"
     );
   }
