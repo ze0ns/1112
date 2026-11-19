@@ -732,12 +732,12 @@ var Workspace = (function () {
     });
   }
 
-  /* -- прямая ссылка ?ticket= --------------------------------------------- */
-  var TICKET_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  /* -- прямая ссылка ?ticket= и ?new=1&initiator= ------------------------- */
+  var UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
   function ticketIdFromUrl() {
     var id = new URLSearchParams(window.location.search).get("ticket");
-    return id && TICKET_ID_PATTERN.test(id) ? id : null;
+    return id && UUID_PATTERN.test(id) ? id : null;
   }
 
   // Текущая заявка живёт в адресной строке, чтобы ссылку можно было скопировать:
@@ -752,6 +752,75 @@ var Workspace = (function () {
     var query = params.toString();
     window.history.replaceState(null, "",
       window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+  }
+
+  /*
+   * Переход из телефонного справочника: ссылка вида
+   * /workspace?new=1&initiator=<uuid> открывает форму заявки с уже выбранным
+   * инициатором. Инженер нашёл человека в справочнике и сразу заводит заявку
+   * от его имени — вместо ручного поиска по ФИО (где легко взять тёзку).
+   */
+  function newTicketRequest() {
+    var params = new URLSearchParams(window.location.search);
+    var initiator = (params.get("initiator") || "").trim();
+    if (params.get("new") !== "1" || !UUID_PATTERN.test(initiator)) {
+      return null;
+    }
+    return initiator;
+  }
+
+  // Параметры разовые: форма уже заполнена, и обновление страницы не должно
+  // снова выставлять выбор или скроллить к форме.
+  function clearNewTicketRequest() {
+    var params = new URLSearchParams(window.location.search);
+    params.delete("new");
+    params.delete("initiator");
+    var query = params.toString();
+    window.history.replaceState(null, "",
+      window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+  }
+
+  function showInitiator(person) {
+    el("initiator-search").value = person.display_name || person.username;
+    var select = el("initiator-select");
+    select.disabled = false;
+    clear(select);
+    var placeholder = tag("option", null, "Выберите сотрудника");
+    placeholder.value = "";
+    select.appendChild(placeholder);
+    var option = tag("option", null, person.display_name + " (" + person.username + ")");
+    option.value = person.id;
+    select.appendChild(option);
+    select.value = person.id;
+    syncCreateSubmit();
+
+    var form = el("create-form");
+    if (form && form.scrollIntoView) {
+      form.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    el("create-subject").focus();
+    notice("Инициатор: " + person.display_name + ". Заполните тему и описание.");
+  }
+
+  function applyNewTicketRequest() {
+    var id = newTicketRequest();
+    if (!id) {
+      return Promise.resolve(null);
+    }
+    clearNewTicketRequest();
+    return Api.get("/workspace/initiators?employee_id=" + encodeURIComponent(id)).then(function (items) {
+      var person = items && items.length ? items[0] : null;
+      if (!person) {
+        // Карточку могли деактивировать, пока ссылка была открыта.
+        notice("Сотрудник не найден в активном справочнике — выберите инициатора вручную.", "error");
+        return null;
+      }
+      showInitiator(person);
+      return person;
+    }).catch(function (error) {
+      notice(error.message, "error");
+      return null;
+    });
   }
 
   function refreshSelected() {
@@ -1114,12 +1183,14 @@ var Workspace = (function () {
         return null;
       }
       // Справочники формы — только после проверки сессии: на гейте
-      // лишний 401 не нужен.
-      loadCreateCategories();
-      searchInitiators("");
-      return loadPool().catch(function (error) {
-        notice(error.message, "error");
-        return null;
+      // лишний 401 не нужен. Ждём их целиком: автоподстановка инициатора из
+      // ссылки обязана идти после searchInitiators(""), иначе ответ списка
+      // перезаписал бы выбор.
+      return Promise.all([loadCreateCategories(), searchInitiators("")]).then(function () {
+        return loadPool().catch(function (error) {
+          notice(error.message, "error");
+          return null;
+        });
       }).then(function () {
         // Прямая ссылка из письма: после входа сразу открываем заявку.
         var id = ticketIdFromUrl();
@@ -1127,7 +1198,7 @@ var Workspace = (function () {
           return openTicket(id);
         }
         return null;
-      });
+      }).then(applyNewTicketRequest);
     });
   }
 

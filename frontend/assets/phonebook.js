@@ -462,8 +462,25 @@ var Phonebook = (function () {
       item.appendChild(tag("p", "text-xs text-amber-800 bg-amber-50 rounded px-2 py-1", person.note));
     }
 
+    // Действия есть у всех: заявку заводит любой сотрудник ИТ-отдела,
+    // карточку правит только администратор.
+    var actions = tag(
+      "div",
+      "mt-auto pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 no-print"
+    );
+
+    // Прямой переход в форму заявки: id в ссылке нужен, чтобы инициатором
+    // оказался именно этот человек, а не первый тёзка из поиска по ФИО.
+    var ticket = tag(
+      "a",
+      "text-xs px-2 py-1 rounded border border-blue-300 text-blue-800 hover:bg-blue-50",
+      "Создать заявку"
+    );
+    ticket.href = "/workspace?new=1&initiator=" + encodeURIComponent(person.id);
+    ticket.title = "Открыть форму заявки с этим сотрудником в качестве инициатора";
+    actions.appendChild(ticket);
+
     if (isAdmin()) {
-      var actions = tag("div", "mt-auto pt-2 border-t border-slate-100 no-print");
       var edit = tag("button",
         "text-xs px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-50",
         "Изменить карточку");
@@ -472,8 +489,8 @@ var Phonebook = (function () {
         openEmployeeDialog(person);
       });
       actions.appendChild(edit);
-      item.appendChild(actions);
     }
+    item.appendChild(actions);
     return item;
   }
 

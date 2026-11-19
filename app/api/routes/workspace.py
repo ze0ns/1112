@@ -124,12 +124,22 @@ async def list_initiators(
     principal: StaffDep,
     phonebook: PhonebookDep,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    employee_id: Annotated[
+        UUID | None,
+        Query(description="Карточка по идентификатору — прямая ссылка из справочника"),
+    ] = None,
 ) -> list[EmployeeShort]:
     """Активные сотрудники для выбора инициатора.
 
     Служба справочника уже отфильтровала отключённые записи и svc-аккаунты;
     50 строк — потолок выпадающего списка, дальше добирается по мере ввода.
+
+    ``employee_id`` возвращает ровно одну карточку: переход из справочника
+    обязан выбрать именно того человека, а не первого тёзку из поиска по ФИО.
     """
+    if employee_id is not None:
+        employee = await phonebook.initiator(employee_id)
+        return [EmployeeShort.model_validate(employee)] if employee else []
     items, _total = await phonebook.search(q, None, 1, 50)
     return [EmployeeShort.model_validate(employee) for employee in items]
 

@@ -117,6 +117,20 @@ class PhonebookService:
     ) -> tuple[list[Employee], int]:
         return await self._employees.phonebook(q, department, page, size)
 
+    async def initiator(self, employee_id: UUID) -> Employee | None:
+        """Карточка инициатора по идентификатору — для прямой ссылки из справочника.
+
+        Поиск по ФИО выбрал бы тёзку, поэтому ссылка несёт ``id``. Скрытые и
+        служебные учётки не возвращаются: выпадающий список инициаторов и такая
+        ссылка должны показывать одно и то же.
+        """
+        employee = await self._employees.get_by_id(employee_id)
+        if employee is None or not employee.is_active:
+            return None
+        if employee.username.startswith(SERVICE_ACCOUNT_PREFIX):
+            return None
+        return employee
+
     async def departments(self) -> list[str]:
         return await self._employees.departments()
 

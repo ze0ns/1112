@@ -299,3 +299,74 @@ async def test_initiators_filter_by_query(
     )
     assert response.status_code == 200
     assert [item["username"] for item in response.json()] == ["ws-filter-a"]
+
+
+@pytest.mark.asyncio
+async def test_initiators_by_employee_id_returns_that_card(
+    api_client: AsyncClient,
+    engineer_headers: dict[str, str],
+    employee_factory,
+) -> None:
+    """Прямая ссылка из справочника: карточка по ``id``, а не первый тёзка."""
+    first = await employee_factory(username="twin1", first_name="Иван", last_name="Иванов")
+    await employee_factory(username="twin2", first_name="Иван", last_name="Иванов")
+
+    response = await api_client.get(
+        "/api/workspace/initiators",
+        headers=engineer_headers,
+        params={"employee_id": str(first.id)},
+    )
+
+    assert response.status_code == 200
+    items = response.json()
+    assert [item["username"] for item in items] == ["twin1"]
+    assert items[0]["id"] == str(first.id)
+    assert items[0]["display_name"] == "Иванов Иван"
+
+
+@pytest.mark.asyncio
+async def test_initiators_by_employee_id_ignores_unavailable_people(
+    api_client: AsyncClient,
+    engineer_headers: dict[str, str],
+    employee_factory,
+) -> None:
+    """Скрытая карточка и служебная учётка не становятся инициаторами по ссылке."""
+    inactive = await employee_factory(username="ws-twin-off", is_active=False)
+    service = await employee_factory(username="svc-linked")
+
+    for employee in (inactive, service):
+        response = await api_client.get(
+            "/api/workspace/initiators",
+            headers=engineer_headers,
+            params={"employee_id": str(employee.id)},
+        )
+        assert response.status_code == 200
+        assert response.json() == []
+
+
+@pytest.mark.asyncio
+async def test_initiators_by_unknown_employee_id_is_empty_list(
+    api_client: AsyncClient, engineer_headers: dict[str, str]
+) -> None:
+    response = await api_client.get(
+        "/api/workspace/initiators",
+        headers=engineer_headers,
+        params={"employee_id": str(uuid4())},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+@pytest.mark.asyncio
+async def test_initiators_by_employee_id_requires_staff(
+    api_client: AsyncClient, employee
+) -> None:
+    """Заявитель не пользуется формой staff — и не получает чужие карточки."""
+    response = await api_client.get(
+        "/api/workspace/initiators",
+        headers=auth(create_access_token(principal_for_employee(employee))),
+        params={"employee_id": str(employee.id)},
+    )
+
+    assert response.status_code == 403

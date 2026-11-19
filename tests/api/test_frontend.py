@@ -372,6 +372,32 @@ class TestWorkspacePages:
         assert "if (!isAdmin()) {" in script
         assert 'state.me.role === "admin"' in script
 
+    def test_phonebook_card_links_to_the_ticket_form(self) -> None:
+        """Из карточки справочника — прямой переход в форму заявки."""
+        script = (ASSETS / "phonebook.js").read_text(encoding="utf-8")
+
+        assert '"/workspace?new=1&initiator=" + encodeURIComponent(person.id)' in script
+        assert "Создать заявку" in script
+        # Ссылка не должна попадать на печать карточек.
+        card = script.split("function card(person)", 1)[1].split("function phoneLine", 1)[0]
+        assert "no-print" in card
+        # Переход понимает и инженер: права на редактирование карточки не нужны.
+        assert "if (isAdmin()) {" in card
+
+    def test_pool_page_applies_the_phonebook_deep_link(self) -> None:
+        """?new=1&initiator= подставляет инициатора и убирает параметры из строки."""
+        script = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        assert "function newTicketRequest()" in script
+        assert 'params.get("new") !== "1"' in script
+        assert '"/workspace/initiators?employee_id="' in script
+        assert 'params.delete("initiator")' in script
+        # Выбор должен пережить первичную загрузку списка сотрудников.
+        boot = script.split("requireStaff().then", 1)[1]
+        assert "Promise.all([loadCreateCategories(), searchInitiators(\"\")])" in boot
+        assert "applyNewTicketRequest" in boot
+        assert 'el("create-subject").focus()' in script
+
     def test_login_posts_a_urlencoded_form(self) -> None:
         workspace = (ASSETS / "workspace.js").read_text(encoding="utf-8")
         api = (ASSETS / "api.js").read_text(encoding="utf-8")
@@ -703,6 +729,14 @@ class TestPublicPhonebookPage:
         html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
 
         assert 'placeholder="примеры: мария иванова, секретарь, 2039"' in html
+
+    def test_header_links_back_to_the_ticket_page(self) -> None:
+        """Из справочника можно уйти в заявки: страницы ходят туда-обратно."""
+        html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
+
+        assert 'id="tickets-link"' in html
+        assert 'href="/" ' in html.replace("\n", " ")
+        assert "Заявки" in html
 
     def test_required_elements_are_present(self) -> None:
         html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
