@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from io import BytesIO
 from uuid import uuid4
 
@@ -290,13 +291,178 @@ class TestLLMClient:
             await client.chat("s", "u")
 
 
+class TestLLMLogging:
+    """Журнал должен объяснять отказ модели, не раскрывая ключ и тексты."""
+
+    async def test_http_error_logs_status_body_and_request_id(self, caplog) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                401,
+                json={"error": {"message": "invalid api key"}},
+                headers={"x-request-id": "req-42"},
+            )
+
+        client = LLMClient(
+            LLMConfigData(
+                base_url="https://api.local/v1",
+                model="test-model",
+                api_key="super-secret-key",
+            ),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.INFO, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="401"):
+                await client.chat("s", "u")
+
+        assert "llm request: endpoint=https://api.local/v1/chat/completions" in caplog.text
+        assert "model=test-model" in caplog.text
+        assert "key=set" in caplog.text
+        assert "llm http error" in caplog.text
+        assert "status=401" in caplog.text
+        assert "invalid api key" in caplog.text
+        assert "req-42" in caplog.text
+        assert "super-secret-key" not in caplog.text
+
+    async def test_timeout_is_logged(self, caplog) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectTimeout("connect timed out")
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="slow-model", timeout=3),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="3 с"):
+                await client.chat("s", "u")
+
+        assert "llm timeout" in caplog.text
+        assert "model=slow-model" in caplog.text
+        assert "timeout=3s" in caplog.text
+        assert "ConnectTimeout" in caplog.text
+
+    async def test_connection_error_is_logged(self, caplog) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("connection refused")
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="ConnectError"):
+                await client.chat("s", "u")
+
+        assert "llm connection error" in caplog.text
+        assert "connection refused" in caplog.text
+
+    async def test_non_json_response_is_logged(self, caplog) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                text="<html>proxy authentication required</html>",
+                headers={"content-type": "text/html"},
+            )
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="не JSON"):
+                await client.chat("s", "u")
+
+        assert "llm non-json response" in caplog.text
+        assert "content_type='text/html'" in caplog.text
+        assert "proxy authentication required" in caplog.text
+
+    async def test_missing_choices_and_empty_content_are_logged(self, caplog) -> None:
+        responses = iter(
+            [
+                httpx.Response(200, json={"error": "no choices"}),
+                httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "message": {"role": "assistant", "content": ""},
+                                "finish_reason": "content_filter",
+                            }
+                        ]
+                    },
+                ),
+            ]
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            return next(responses)
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="choices"):
+                await client.chat("s", "u")
+            with pytest.raises(LLMError, match="пустой ответ"):
+                await client.chat("s", "u")
+
+        assert "llm response without choices" in caplog.text
+        assert "llm empty content" in caplog.text
+        assert "finish_reason=content_filter" in caplog.text
+
+    async def test_success_logs_latency_and_sizes(self, caplog) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "ответ модели"}}]}
+            )
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with caplog.at_level(logging.INFO, logger="app.infrastructure.llm.client"):
+            await client.chat("system", "user")
+
+        assert "llm request" in caplog.text
+        assert "system_chars=6" in caplog.text
+        assert "user_chars=4" in caplog.text
+        assert "llm response" in caplog.text
+        assert "latency_ms=" in caplog.text
+        assert "chars=12" in caplog.text
+
+    async def test_unusable_config_is_logged(self, caplog) -> None:
+        client = LLMClient(LLMConfigData(base_url="", model="m"))
+
+        with caplog.at_level(logging.WARNING, logger="app.infrastructure.llm.client"):
+            with pytest.raises(LLMError, match="адрес API"):
+                await client.chat("s", "u")
+
+        assert "llm request rejected" in caplog.text
+        assert "адрес API" in caplog.text
+
+    def test_safe_endpoint_strips_query_and_credentials(self) -> None:
+        from app.infrastructure.llm import safe_endpoint
+
+        assert (
+            safe_endpoint("https://user:pass@llm.local:8443/v1/chat/completions?api_key=x")
+            == "https://llm.local:8443/v1/chat/completions"
+        )
+        assert safe_endpoint("not a url") == "<invalid url>"
+
+
 def _staff() -> Principal:
     return Principal(id=uuid4(), kind="user", role="engineer", name="Инженер")
 
 
 class TestService:
     async def test_converts_text_pdf_without_llm(
-        self, session, tmp_path, monkeypatch
+        self, session, tmp_path, monkeypatch, caplog
     ) -> None:
         monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
         source = tmp_path / "doc.pdf"
@@ -304,15 +470,22 @@ class TestService:
         service = PdfConversionService(session, ConfigRepository(session))
         owner = _staff()
 
-        result = await service.convert(
-            source=source,
-            filename="Акт проверки.pdf",
-            principal=owner,
-        )
+        with caplog.at_level(logging.INFO, logger="app.services.pdf_conversion"):
+            result = await service.convert(
+                source=source,
+                filename="Акт проверки.pdf",
+                principal=owner,
+            )
 
         assert result.kind == "text"
         assert result.pages == 1
         assert not result.llm_used
+        assert "pdf convert start" in caplog.text
+        assert "kind=text" in caplog.text
+        assert "pdf llm not configured" in caplog.text
+        assert "pdf llm skipped" in caplog.text
+        assert "pdf fallback used" in caplog.text
+        assert "pdf converted" in caplog.text
         docx_path = service.job_file(result.job_id, "docx", owner)
         xlsx_path = service.job_file(result.job_id, "xlsx", owner)
         assert docx_path.is_file() and docx_path.stat().st_size > 0
@@ -392,3 +565,68 @@ class TestService:
 
         with pytest.raises(NotFound):
             service.job_file(result.job_id, "docx", _staff())
+
+    async def _configured_service(self, session, tmp_path, monkeypatch):
+        monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
+        configs = ConfigRepository(session)
+        config = await configs.get_pdf_converter()
+        config.llm_base_url = "https://llm.local/v1"
+        config.llm_model = "test-model"
+        await session.flush()
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+        return PdfConversionService(session, configs), source
+
+    async def test_llm_failure_is_logged_and_falls_back(
+        self, session, tmp_path, monkeypatch, caplog
+    ) -> None:
+        service, source = await self._configured_service(session, tmp_path, monkeypatch)
+
+        class FailingLLM:
+            def __init__(self, llm_config) -> None:
+                self.config = llm_config
+
+            async def chat(self, system_prompt, user_prompt, *, temperature=0.2):
+                raise LLMError("API модели вернуло 401: invalid api key")
+
+        monkeypatch.setattr(pdf_module, "LLMClient", FailingLLM)
+
+        with caplog.at_level(logging.INFO, logger="app.services.pdf_conversion"):
+            result = await service.convert(
+                source=source, filename="scan.pdf", principal=_staff()
+            )
+
+        assert result.llm_used is False
+        assert any("LLM недоступна" in warning for warning in result.warnings)
+        assert "pdf llm request" in caplog.text
+        assert "model=test-model" in caplog.text
+        assert "endpoint=https://llm.local/v1/chat/completions" in caplog.text
+        assert "pdf llm failed" in caplog.text
+        assert "401" in caplog.text
+        assert "pdf fallback used" in caplog.text
+
+    async def test_llm_answer_outside_schema_is_logged_with_preview(
+        self, session, tmp_path, monkeypatch, caplog
+    ) -> None:
+        service, source = await self._configured_service(session, tmp_path, monkeypatch)
+
+        class ChattyLLM:
+            def __init__(self, llm_config) -> None:
+                self.config = llm_config
+
+            async def chat(self, system_prompt, user_prompt, *, temperature=0.2):
+                return "Извините, я не могу вернуть JSON по этому документу."
+
+        monkeypatch.setattr(pdf_module, "LLMClient", ChattyLLM)
+
+        with caplog.at_level(logging.INFO, logger="app.services.pdf_conversion"):
+            result = await service.convert(
+                source=source, filename="scan.pdf", principal=_staff()
+            )
+
+        assert result.llm_used is False
+        assert any("не по схеме" in warning for warning in result.warnings)
+        assert "pdf llm response rejected" in caplog.text
+        assert "reason=not-document-json" in caplog.text
+        assert "Извините" in caplog.text
+        assert "pdf fallback used" in caplog.text

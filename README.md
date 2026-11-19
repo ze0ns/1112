@@ -228,6 +228,24 @@ CLI печатает JSON со счётчиками. Сотрудники, пр�
 тест» ждёт ответа сервера: ошибка SMTP показывается текстом (HTTP 502), а не
 теряется в фоне. Пароль — write-only, пустое поле не меняет сохранённый.
 
+## PDF → Word/Excel
+
+Страница `/workspace/tools/pdf`, ссылка — в шапке рабочего места. PDF до 25 МБ
+и 200 страниц: сервис определяет, есть ли текстовый слой, страницы-сканы
+распознаёт tesseract (`rus+eng`), затем структурирует текст моделью
+(OpenAI-совместимый `POST {base}/chat/completions`) и отдаёт DOCX и XLSX.
+Без модели документ собирается простыми абзацами, а в результате появляется
+предупреждение.
+
+Настройки — в админке, вкладка «PDF → Word/Excel»: включение инструмента,
+адрес API, имя модели, ключ (шифруется Fernet, наружу отдаётся только флаг),
+системный промт, температура и таймаут. Кнопка «Проверить модель» делает
+реальный запрос и показывает ответ либо текст ошибки.
+
+Готовые файлы лежат в `var/pdf-conversions/<job_id>/` два часа; скачать их
+может автор конвертации или администратор. Nginx для этого пути разрешает
+26 МБ и 600 секунд (`deploy/nginx-helpdesk.conf`).
+
 ## Nginx и SSO (SPNEGO)
 
 Готовый пример — `deploy/nginx.conf.example`. Nginx отдаёт `/assets` и
@@ -374,14 +392,14 @@ app/
 ├── api/                 # роуты и зависимости
 │   └── routes/admin/    # настройки, сотрудники, категории, пользователи
 ├── schemas/             # Pydantic-схемы
-├── services/            # бизнес-логика (тикеты, настройки, синхронизация)
-├── infrastructure/      # db, repositories, ldap, smtp, storage
+├── services/            # бизнес-логика (тикеты, настройки, синхронизация, PDF)
+├── infrastructure/      # db, repositories, ldap, smtp, llm, storage
 └── workers/             # фоновые задания и уведомления
 alembic/                 # миграции
 frontend/
 ├── index.html           # заявитель
-├── assets/              # api.js, auth.js, user.js, workspace.js, admin.js, phonebook.js
-└── workspace/           # login.html, index.html, admin.html, phonebook.html
+├── assets/              # api.js, auth.js, user.js, workspace.js, admin.js, phonebook.js, pdf-tools.js
+└── workspace/           # login.html, index.html, admin.html, phonebook.html, tools-pdf.html
 deploy/
 ├── initdb/              # создание тестовой БД
 └── nginx.conf.example   # SSO/SPNEGO, очистка заголовков, статика
@@ -409,3 +427,4 @@ tests/
 | `alembic check` находит расхождения | не забыта ли миграция после изменения моделей |
 | Файл не принимается | MIME из белого списка, размер не больше `MAX_UPLOAD_SIZE` |
 | Письма не уходят | настройки SMTP в админ-панели и адрес получателя; ошибки пишутся в лог |
+| Модель PDF-конвертера не отвечает | `journalctl -u helpdesk -f`: `llm request` — адрес, модель, размер промта; `llm http error` — статус, тело ответа и request-id провайдера; `llm connection error` и `llm timeout` — сеть/таймаут; `pdf llm failed` — итоговая причина и переход на запасной режим; `pdf llm response rejected` — ответ модели не по схеме (с превью) |

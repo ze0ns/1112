@@ -51,7 +51,7 @@ from app.infrastructure.db.models import (
     DEFAULT_SYSTEM_PROMPT,
     DocumentConversionConfiguration,
 )
-from app.infrastructure.llm import LLMClient, LLMConfigData, LLMError
+from app.infrastructure.llm import LLMClient, LLMConfigData, LLMError, safe_endpoint
 from app.infrastructure.repositories.configs import ConfigRepository
 from app.schemas.document_conversion import (
     PdfConversionResult,
@@ -123,12 +123,27 @@ def _ocr_page(path: Path, index: int) -> str:
             fmt="png",
         )
     except Exception as exc:  # noqa: BLE001 - poppler сообщает разное
+        logger.warning(
+            "pdf ocr render failed: page=%d dpi=%d error=%s: %s",
+            index + 1,
+            settings.pdf_ocr_dpi,
+            type(exc).__name__,
+            exc,
+        )
         raise IntegrationError(
             f"Не удалось отрисовать страницу {index + 1} для OCR: {exc}"
         ) from exc
     if not images:
+        logger.warning("pdf ocr render returned no image: page=%d", index + 1)
         return ""
-    return pytesseract.image_to_string(images[0], lang=settings.pdf_ocr_lang)
+    recognized = pytesseract.image_to_string(images[0], lang=settings.pdf_ocr_lang)
+    logger.debug(
+        "pdf ocr page done: page=%d lang=%s chars=%d",
+        index + 1,
+        settings.pdf_ocr_lang,
+        len(recognized.strip()),
+    )
+    return recognized
 
 
 def extract_pdf(path: Path) -> ExtractedPdf:
@@ -171,6 +186,13 @@ def extract_pdf(path: Path) -> ExtractedPdf:
 
     if image_pages:
         if not ocr_available():
+            logger.warning(
+                "pdf ocr unavailable: pages=%d image_pages=%d text_pages=%d "
+                "(tesseract not found in PATH)",
+                pages,
+                image_pages,
+                text_pages,
+            )
             if text_pages == 0:
                 raise IntegrationError(
                     "PDF состоит из изображений, а OCR не установлен. "
@@ -188,6 +210,16 @@ def extract_pdf(path: Path) -> ExtractedPdf:
                 if recognized.strip():
                     page_texts[index] = recognized
                     ocr_used = True
+
+    logger.info(
+        "pdf extracted: pages=%d kind=%s text_pages=%d image_pages=%d ocr=%s warnings=%d",
+        pages,
+        kind,
+        text_pages,
+        image_pages,
+        ocr_used,
+        len(warnings),
+    )
 
     return ExtractedPdf(
         kind=kind,
@@ -468,12 +500,23 @@ class PdfConversionService:
     ) -> tuple[LLMConfigData | None, str | None]:
         """Собрать параметры модели; второй элемент — предупреждение."""
         if not config.llm_configured:
+            logger.info(
+                "pdf llm not configured: base_url=%r model=%r — fallback to paragraphs",
+                config.llm_base_url,
+                config.llm_model,
+            )
             return None, None
         key: str | None = None
         if config.llm_api_key_encrypted:
             try:
                 key = decrypt_secret(config.llm_api_key_encrypted)
-            except SecretError:
+            except SecretError as exc:
+                logger.warning(
+                    "pdf llm key decrypt failed: model=%s error=%s: %s",
+                    config.llm_model,
+                    type(exc).__name__,
+                    exc,
+                )
                 return None, (
                     "Ключ API модели не расшифровывается (изменён APP_SECRET_KEY?) — "
                     "LLM пропущена"
@@ -492,7 +535,17 @@ class PdfConversionService:
         config = await self._configs.get_pdf_converter()
         llm, warning = self._llm_config(config)
         if llm is None:
+            logger.warning(
+                "pdf llm test rejected: %s",
+                warning or "адрес API и модель не заполнены",
+            )
             raise IntegrationError(warning or "LLM не настроена: заполните адрес API и модель")
+        logger.info(
+            "pdf llm test start: model=%s endpoint=%s timeout=%.0fs",
+            llm.model,
+            safe_endpoint(llm.endpoint),
+            llm.timeout,
+        )
         started = time.perf_counter()
         try:
             reply = await LLMClient(llm).chat(
@@ -501,8 +554,15 @@ class PdfConversionService:
                 temperature=float(config.llm_temperature),
             )
         except LLMError as exc:
+            logger.warning("pdf llm test failed: model=%s error=%s", llm.model, exc)
             raise IntegrationError(str(exc)) from exc
         latency = int((time.perf_counter() - started) * 1000)
+        logger.info(
+            "pdf llm test ok: model=%s latency_ms=%d reply_chars=%d",
+            llm.model,
+            latency,
+            len(reply),
+        )
         return PdfConverterTestResult(
             ok=True,
             model=llm.model,
@@ -525,15 +585,53 @@ class PdfConversionService:
         filename: str,
         principal: Principal,
     ) -> PdfConversionResult:
+        job_id = uuid.uuid4()
+        started = time.perf_counter()
+        try:
+            size = source.stat().st_size
+        except OSError:
+            size = 0
+        logger.info(
+            "pdf convert start: job=%s filename=%r size=%d owner=%s",
+            job_id,
+            filename,
+            size,
+            principal.id,
+        )
+
         config = await self._configs.get_pdf_converter()
         if not config.enabled:
+            logger.warning(
+                "pdf convert rejected: job=%s reason=disabled-by-admin", job_id
+            )
             raise Conflict("Конвертер PDF отключён администратором")
 
+        extract_started = time.perf_counter()
         extracted = await asyncio.to_thread(extract_pdf, source)
+        logger.info(
+            "pdf convert extracted: job=%s kind=%s pages=%d text_pages=%d "
+            "image_pages=%d ocr=%s duration_ms=%d",
+            job_id,
+            extracted.kind,
+            len(extracted.page_texts),
+            extracted.text_pages,
+            extracted.image_pages,
+            extracted.ocr_used,
+            int((time.perf_counter() - extract_started) * 1000),
+        )
+        for warning in extracted.warnings:
+            logger.warning("pdf extract warning: job=%s %s", job_id, warning)
+
         full_text = "\n\n".join(
             text for text in extracted.page_texts if text.strip()
         )
         if not full_text.strip():
+            logger.warning(
+                "pdf convert failed: job=%s reason=no-text kind=%s pages=%d",
+                job_id,
+                extracted.kind,
+                len(extracted.page_texts),
+            )
             raise IntegrationError("В PDF не удалось найти текст даже после OCR")
 
         warnings = list(extracted.warnings)
@@ -544,13 +642,36 @@ class PdfConversionService:
         llm, warning = self._llm_config(config)
         if warning:
             warnings.append(warning)
-        if llm is not None:
+        if llm is None:
+            logger.info(
+                "pdf llm skipped: job=%s reason=not-configured fallback_blocks=%d",
+                job_id,
+                len(blocks),
+            )
+        else:
             prompt_text = full_text
             if len(prompt_text) > MAX_LLM_CHARS:
                 prompt_text = prompt_text[:MAX_LLM_CHARS]
                 warnings.append(
                     f"Текст обрезан до {MAX_LLM_CHARS} символов для модели"
                 )
+                logger.warning(
+                    "pdf llm prompt truncated: job=%s chars=%d limit=%d",
+                    job_id,
+                    len(full_text),
+                    MAX_LLM_CHARS,
+                )
+            logger.info(
+                "pdf llm request: job=%s model=%s endpoint=%s chars=%d "
+                "temperature=%s timeout=%.0fs",
+                job_id,
+                llm.model,
+                safe_endpoint(llm.endpoint),
+                len(prompt_text),
+                config.llm_temperature,
+                llm.timeout,
+            )
+            llm_started = time.perf_counter()
             try:
                 raw = await LLMClient(llm).chat(
                     config.llm_system_prompt or DEFAULT_SYSTEM_PROMPT,
@@ -558,12 +679,33 @@ class PdfConversionService:
                     temperature=float(config.llm_temperature),
                 )
             except LLMError as exc:
+                logger.warning(
+                    "pdf llm failed: job=%s model=%s elapsed_ms=%d error=%s",
+                    job_id,
+                    llm.model,
+                    int((time.perf_counter() - llm_started) * 1000),
+                    exc,
+                )
                 warnings.append(
                     f"LLM недоступна: {exc}. Использовано обычное извлечение текста"
                 )
             else:
+                logger.info(
+                    "pdf llm response: job=%s model=%s chars=%d elapsed_ms=%d",
+                    job_id,
+                    llm.model,
+                    len(raw),
+                    int((time.perf_counter() - llm_started) * 1000),
+                )
                 parsed = parse_document_json(raw)
                 if parsed is None:
+                    logger.warning(
+                        "pdf llm response rejected: job=%s model=%s "
+                        "reason=not-document-json preview=%r",
+                        job_id,
+                        llm.model,
+                        raw[:300],
+                    )
                     warnings.append(
                         "Модель вернула ответ не по схеме — использовано обычное "
                         "извлечение текста"
@@ -572,12 +714,33 @@ class PdfConversionService:
                     blocks = parsed["blocks"]
                     title = parsed["title"] or title
                     llm_used = True
+                    logger.info(
+                        "pdf llm structured: job=%s model=%s blocks=%d tables=%d "
+                        "title=%r",
+                        job_id,
+                        llm.model,
+                        len(blocks),
+                        sum(1 for block in blocks if block["type"] == "table"),
+                        title,
+                    )
 
+        if not llm_used:
+            logger.info(
+                "pdf fallback used: job=%s blocks=%d", job_id, len(blocks)
+            )
+
+        build_started = time.perf_counter()
         docx_bytes, xlsx_bytes = await asyncio.to_thread(
             lambda: (build_docx(title, blocks), build_xlsx(title, blocks))
         )
+        logger.info(
+            "pdf files built: job=%s docx_bytes=%d xlsx_bytes=%d duration_ms=%d",
+            job_id,
+            len(docx_bytes),
+            len(xlsx_bytes),
+            int((time.perf_counter() - build_started) * 1000),
+        )
 
-        job_id = uuid.uuid4()
         job_dir = self._job_dir(job_id)
         job_dir.mkdir(parents=True, exist_ok=True)
         (job_dir / "result.docx").write_bytes(docx_bytes)
@@ -599,12 +762,15 @@ class PdfConversionService:
         # Пути без префикса ``/api``: фронтенд добавляет его сам (Api.BASE).
         base = f"/workspace/tools/pdf/{job_id}/download"
         logger.info(
-            "pdf converted: job=%s kind=%s pages=%s llm=%s ocr=%s",
+            "pdf converted: job=%s kind=%s pages=%s llm=%s ocr=%s warnings=%d "
+            "duration_ms=%d",
             job_id,
             extracted.kind,
             len(extracted.page_texts),
             llm_used,
             extracted.ocr_used,
+            len(warnings),
+            int((time.perf_counter() - started) * 1000),
         )
         return PdfConversionResult(
             job_id=job_id,
@@ -656,6 +822,7 @@ class PdfConversionService:
         if not root.is_dir():
             return
         threshold = datetime.now(UTC) - JOB_TTL
+        removed = 0
         for child in root.iterdir():
             if not child.is_dir():
                 continue
@@ -663,8 +830,21 @@ class PdfConversionService:
                 modified = datetime.fromtimestamp(child.stat().st_mtime, UTC)
                 if modified < threshold:
                     shutil.rmtree(child, ignore_errors=True)
-            except OSError:
+                    removed += 1
+            except OSError as exc:
+                logger.warning(
+                    "pdf cleanup failed: dir=%s error=%s: %s",
+                    child.name,
+                    type(exc).__name__,
+                    exc,
+                )
                 continue
+        if removed:
+            logger.info(
+                "pdf cleanup: removed=%d ttl_hours=%s",
+                removed,
+                JOB_TTL.total_seconds() / 3600,
+            )
 
 
 __all__ = [
