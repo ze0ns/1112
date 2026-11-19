@@ -37,3 +37,15 @@ class SMTPEncryption(StrEnum):
     NONE = "none"
     STARTTLS = "starttls"
     SSL = "ssl"
+
+
+class ServiceAccessMode(StrEnum):
+    """Кто из сотрудников-заявителей попадает в сервис.
+
+    ``ALL`` — прежтное поведение: активен в AD значит доступен (доступ выдаётся
+    каталогом). ``SELECTED`` — пул закрытый: входят только сотрудники, которым
+    администратор выдал доступ вручную (``employees.service_access``).
+    """
+
+    ALL = "all"
+    SELECTED = "selected"

@@ -1,8 +1,9 @@
-"""Persistence adapter for the AD and SMTP configuration singletons.
+"""Persistence adapter for the configuration singletons.
 
-Both tables hold exactly one row (``CHECK id = 1``). This repository stores and
-reads values as-is: encryption of ``bind_password`` / ``password`` belongs to
-``SettingsService`` (step 18), which is the only place that knows the key.
+AD, SMTP, PDF-converter and service-access tables all hold exactly one row
+(``CHECK id = 1``). This repository stores and reads values as-is: encryption of
+``bind_password`` / ``password`` / API keys belongs to the services (step 18),
+which are the only places that know the key.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.infrastructure.db.models import (
     ADConfiguration,
     DocumentConversionConfiguration,
+    ServiceAccessConfiguration,
     SMTPConfiguration,
 )
+from app.infrastructure.db.models.enums import ServiceAccessMode
 
 SINGLETON_ID = 1
 
@@ -59,6 +62,8 @@ PDF_CONVERTER_FIELDS: frozenset[str] = frozenset(
         "llm_timeout",
     }
 )
+
+ACCESS_FIELDS: frozenset[str] = frozenset({"mode"})
 
 
 def _check_fields(values: Mapping[str, Any], allowed: frozenset[str], name: str) -> None:
@@ -103,6 +108,29 @@ class ConfigRepository:
             await self._session.flush()
         return config
 
+    async def get_access(self, *, create: bool = True) -> ServiceAccessConfiguration:
+        """Строка политики доступа заявителей."""
+        config = await self._session.get(ServiceAccessConfiguration, SINGLETON_ID)
+        if config is None:
+            if not create:
+                raise LookupError("service_access_configuration row is missing")
+            config = ServiceAccessConfiguration(id=SINGLETON_ID)
+            self._session.add(config)
+            await self._session.flush()
+        return config
+
+    async def access_mode(self) -> ServiceAccessMode:
+        """Режим доступа только для чтения: запрос заявителя не создаёт строк.
+
+        Отсутствующая строка = ``all``: поведение до появления whitelist, поэтому
+        незакоммиченная или новая база никого не блокирует.
+        """
+        try:
+            config = await self.get_access(create=False)
+        except LookupError:
+            return ServiceAccessMode.ALL
+        return config.mode
+
     async def upsert_ad(self, values: Mapping[str, Any]) -> ADConfiguration:
         _check_fields(values, AD_FIELDS, "ad_configuration")
         config = await self.get_ad()
@@ -124,6 +152,14 @@ class ConfigRepository:
     ) -> DocumentConversionConfiguration:
         _check_fields(values, PDF_CONVERTER_FIELDS, "document_conversion_configuration")
         config = await self.get_pdf_converter()
+        for key, value in values.items():
+            setattr(config, key, value)
+        await self._session.flush()
+        return config
+
+    async def upsert_access(self, values: Mapping[str, Any]) -> ServiceAccessConfiguration:
+        _check_fields(values, ACCESS_FIELDS, "service_access_configuration")
+        config = await self.get_access()
         for key, value in values.items():
             setattr(config, key, value)
         await self._session.flush()

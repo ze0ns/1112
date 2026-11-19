@@ -81,11 +81,31 @@ class EmployeeRead(EmployeeShort):
         return 0 if value is None else value
 
 
+class EmployeeAdminRead(EmployeeRead):
+    """Карточка в админском справочнике: добавлено состояние доступа.
+
+    Отдельная схема, потому что :class:`EmployeeRead` участвует ещё и в
+    карточке заявки (``TicketDetail.employee``) — там признак доступа к
+    сервису лишний.
+    """
+
+    #: Доступ выдан вручную. Учитывается только в режиме ``selected``.
+    service_access: bool = False
+
+    @field_validator("service_access", mode="before")
+    @classmethod
+    def _none_is_revoked(cls, value: object) -> bool:
+        """Транзиентный объект до flush() несёт None вместо server_default."""
+        return bool(value)
+
+
 class EmployeeUpdate(BaseModel):
     """Частичное редактирование карточки сотрудника администратором.
 
-    ``extra="forbid"`` не даёт случайно прислать ``username`` или ``is_active``:
-    логин — естественный ключ AD, а активность приходит из каталога.
+    ``extra="forbid"`` не даёт случайно прислать ``username``, ``is_active`` или
+    ``service_access``: логин — естественный ключ AD, активность приходит из
+    каталога, а доступ к сервису меняется отдельным действием
+    (``PUT /{employee_id}/access``), чтобы он не терялся в общей правке карточки.
     Отсутствующее поле не трогается; пустая строка в контактах означает
     «очистить».
     """

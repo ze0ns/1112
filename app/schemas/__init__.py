@@ -1,5 +1,10 @@
 """Pydantic v2 схемы API: единственный формат ввода и вывода."""
 
+from app.schemas.access import (
+    EmployeeAccessUpdate,
+    ServiceAccessPolicyRead,
+    ServiceAccessPolicyUpdate,
+)
 from app.schemas.attachment import AttachmentRead
 from app.schemas.auth import MeResponse, TokenResponse
 from app.schemas.category import CategoryCreate, CategoryRead, CategoryUpdate
@@ -27,6 +32,7 @@ from app.schemas.document_conversion import (
 )
 from app.schemas.employee import (
     DepartmentNode,
+    EmployeeAdminRead,
     EmployeeRead,
     EmployeeShort,
     EmployeeUpdate,
@@ -66,6 +72,8 @@ __all__ = [
     "CategoryRead",
     "CategoryUpdate",
     "DepartmentNode",
+    "EmployeeAccessUpdate",
+    "EmployeeAdminRead",
     "EmployeeRead",
     "EmployeeShort",
     "EmployeeUpdate",
@@ -99,6 +107,8 @@ __all__ = [
     "PdfConverterConfigUpdate",
     "PdfConverterTestResult",
     "PhonebookEntry",
+    "ServiceAccessPolicyRead",
+    "ServiceAccessPolicyUpdate",
     "SMTPConfigRead",
     "SMTPConfigUpdate",
     "SMTPTestRequest",

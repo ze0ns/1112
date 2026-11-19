@@ -16,6 +16,7 @@ from app.infrastructure.db.models.document_conversion import (
 )
 from app.infrastructure.db.models.employee import Employee
 from app.infrastructure.db.models.enums import (
+    ServiceAccessMode,
     SMTPEncryption,
     TicketAction,
     TicketStatus,
@@ -25,6 +26,7 @@ from app.infrastructure.db.models.log import TicketLog
 from app.infrastructure.db.models.message import TicketMessage
 from app.infrastructure.db.models.phonebook_node import PhonebookNode
 from app.infrastructure.db.models.phonebook_organization import PhonebookOrganization
+from app.infrastructure.db.models.service_access import ServiceAccessConfiguration
 from app.infrastructure.db.models.ticket import Ticket
 from app.infrastructure.db.models.user import User
 
@@ -36,6 +38,8 @@ __all__ = [
     "Employee",
     "PhonebookNode",
     "PhonebookOrganization",
+    "ServiceAccessConfiguration",
+    "ServiceAccessMode",
     "SMTPConfiguration",
     "SMTPEncryption",
     "Ticket",

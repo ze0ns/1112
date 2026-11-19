@@ -48,6 +48,10 @@ from app.services.phonebook import PhonebookService
 from app.services.phonebook_admin import PhonebookAdminService
 from app.services.phonebook_feedback import PhonebookFeedbackService
 from app.services.phonebook_orgs import OrganizationAdminService
+from app.services.service_access import (
+    ServiceAccessService,
+    ensure_employee_access,
+)
 from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
 from app.services.tickets.messaging import TicketMessageService
@@ -83,6 +87,9 @@ async def get_current_principal(
             raise Unauthorized("Сотрудник не найден в справочнике")
         if not employee.is_active:
             raise Forbidden("Учётная запись сотрудника отключена")
+        # Доступ проверяется на каждом запросе, а не только при входе: отзыв
+        # администратором работает сразу, без ожидания истечения JWT.
+        await ensure_employee_access(ConfigRepository(session), employee)
         return principal_for_employee(employee)
 
     account = await session.get(User, token.id)
@@ -197,6 +204,14 @@ def get_employee_sync(session: SessionDep) -> EmployeeSyncService:
     return EmployeeSyncService(session, EmployeeRepository(session), ConfigRepository(session))
 
 
+def get_service_access(session: SessionDep) -> ServiceAccessService:
+    return ServiceAccessService(
+        session,
+        EmployeeRepository(session),
+        ConfigRepository(session),
+    )
+
+
 def get_ticket_queries(session: SessionDep) -> TicketQueryService:
     return TicketQueryService(TicketRepository(session), AttachmentRepository(session))
 
@@ -247,6 +262,7 @@ PhonebookOrgAdminDep = Annotated[
     OrganizationAdminService, Depends(get_phonebook_org_admin)
 ]
 PhonebookFeedbackDep = Annotated[PhonebookFeedbackService, Depends(get_phonebook_feedback)]
+ServiceAccessDep = Annotated[ServiceAccessService, Depends(get_service_access)]
 TicketQueriesDep = Annotated[TicketQueryService, Depends(get_ticket_queries)]
 TicketCreationDep = Annotated[TicketCreationService, Depends(get_ticket_creation)]
 TicketMessagingDep = Annotated[TicketMessageService, Depends(get_ticket_messaging)]

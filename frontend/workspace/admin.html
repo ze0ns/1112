@@ -284,10 +284,42 @@
       </p>
     </div>
 
+    <!-- Кто вообще может войти в сервис как заявитель -->
+    <div class="rounded border border-slate-200 bg-slate-50 p-3 space-y-2">
+      <h3 class="font-medium">Доступ к сервису</h3>
+      <p id="access-hint" class="text-sm text-slate-600">
+        Загружаем текущий режим…
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="text-sm">
+          <span class="text-slate-600">Кто входит</span>
+          <select id="access-mode" class="mt-1 block rounded border border-slate-300 bg-white px-2 py-1.5 text-sm">
+            <option value="all">Все активные сотрудники (вход по AD)</option>
+            <option value="selected">Только те, кому выдан доступ</option>
+          </select>
+        </label>
+        <button id="access-save" type="button"
+                class="px-3 py-2 rounded border border-slate-300 text-sm">Сохранить режим</button>
+      </div>
+      <p class="text-xs text-slate-500">
+        Режим «только с доступом» перестает пускать заявителей, которым разрешение
+        не выдано, — начиная со следующего запроса. Инженеров и администратора
+        локальный вход это не касается, панель настроек остаётся доступной.
+      </p>
+    </div>
+
     <form id="employees-filter-form" class="flex flex-wrap items-end gap-3">
       <label class="text-sm flex-1 min-w-64">
         <span class="text-slate-600">Поиск</span>
         <input id="employees-q" maxlength="100" class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="ФИО, логин, e-mail или подразделение">
+      </label>
+      <label class="text-sm">
+        <span class="text-slate-600">Доступ</span>
+        <select id="employees-access-filter" class="mt-1 block rounded border border-slate-300 bg-white px-2 py-2 text-sm">
+          <option value="">Все карточки</option>
+          <option value="granted">С доступом</option>
+          <option value="revoked">Без доступа</option>
+        </select>
       </label>
       <button type="submit" class="px-3 py-2 rounded border border-slate-300 text-sm">Искать</button>
       <button id="employees-reload" type="button" class="px-3 py-2 rounded border border-slate-300 text-sm">Обновить</button>

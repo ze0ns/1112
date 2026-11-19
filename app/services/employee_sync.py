@@ -90,14 +90,19 @@ class EmployeeSyncService:
         self._configs = configs
 
     async def list_directory(
-        self, q: str | None = None, page: int = 1, size: int = 20
+        self,
+        q: str | None = None,
+        page: int = 1,
+        size: int = 20,
+        access: str | None = None,
     ) -> tuple[list[Employee], int]:
         """Страница справочника для админ-панели.
 
-        Чтение живёт здесь же, потому что этот сервис — владелец справочника:
-        он его создаёт и обновляет по данным каталога.
+        ``access`` — ``granted`` или ``revoked``: фильтр по тому, кому уже выдан
+        доступ к сервису. Чтение живёт здесь же, потому что этот сервис —
+        владелец справочника: он его создаёт и обновляет по данным каталога.
         """
-        return await self._employees.list(q, page, size)
+        return await self._employees.list(q, page, size, access=access)
 
     async def get(self, employee_id: UUID) -> Employee:
         employee = await self._employees.get_by_id(employee_id)

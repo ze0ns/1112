@@ -22,6 +22,7 @@ from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.users import UserRepository
 from app.schemas import TokenResponse
+from app.services.service_access import ensure_employee_access
 from app.services.settings import load_ldap_data
 
 INVALID_CREDENTIALS = "Неверный логин или пароль"
@@ -90,6 +91,7 @@ class AuthService:
             employee = await self._import_from_ad(wanted)
         if not employee.is_active:
             raise Forbidden("Учётная запись сотрудника отключена")
+        await ensure_employee_access(self._configs, employee)
         return employee
 
     async def _import_from_ad(self, username: str) -> Employee:

@@ -126,17 +126,26 @@ class EmployeeRepository:
         )
 
     async def list(
-        self, q: str | None = None, page: int = 1, size: int = 20
+        self,
+        q: str | None = None,
+        page: int = 1,
+        size: int = 20,
+        access: str | None = None,
     ) -> tuple[list[Employee], int]:
-        """Directory page for the admin panel.
+        """Страница справочника для админ-панели.
 
-        ``q`` matches username, both names, department and email. Returns
+        ``q`` matches username, both names, department and email. ``access`` —
+        ``granted`` или ``revoked``: кому уже выдан доступ в сервис. Returns
         ``(items, total)`` where ``total`` ignores page/size.
         """
         params = PageParams(page=page, size=size)
         conditions: list[Any] = []
         if q and q.strip():
             conditions.append(or_(*_ilike_matches(q, LIST_SEARCH_FIELDS)))
+        if access == "granted":
+            conditions.append(Employee.service_access.is_(True))
+        elif access == "revoked":
+            conditions.append(Employee.service_access.is_(False))
 
         total = await self._session.scalar(
             select(func.count()).select_from(Employee).where(*conditions)
@@ -149,6 +158,24 @@ class EmployeeRepository:
             .limit(params.limit)
         )
         return list(rows.all()), int(total or 0)
+
+    async def access_counts(self) -> tuple[int, int]:
+        """Сколько активных людей имеют доступ и сколько их всего.
+
+        Служебные учётки (``svc-``) не считаются: они не входят в сервис через
+        SSO, и иначе счётчик пугал бы администратора лишним человеком.
+        """
+        rows = await self._session.execute(
+            select(
+                func.count().filter(Employee.service_access.is_(True)),
+                func.count(),
+            ).where(
+                Employee.is_active.is_(True),
+                ~Employee.username.like(f"{SERVICE_ACCOUNT_PREFIX}%"),
+            )
+        )
+        granted, total = rows.one()
+        return int(granted), int(total)
 
     async def phonebook(
         self,

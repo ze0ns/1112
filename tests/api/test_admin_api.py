@@ -903,6 +903,8 @@ class TestAdminEmployees:
             "node_id",
             "organization",
             "sort_order",
+            # Админский список показывает и состояние доступа к сервису.
+            "service_access",
         }
 
     async def test_admin_can_edit_employee_card_and_pin_fields(

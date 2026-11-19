@@ -625,6 +625,28 @@ class TestAdminPages:
         assert 'Api.patchJson("/admin/users/"' in script
         assert 'Api.get("/admin/employees?' in script
 
+    def test_service_access_controls_live_in_the_employees_tab(
+        self, page: str, script: str
+    ) -> None:
+        """Режим доступа и личные разрешения админ правит в справочнике сотрудников."""
+        for element_id in ("access-mode", "access-save", "access-hint", "employees-access-filter"):
+            assert f'id="{element_id}"' in page, element_id
+        assert 'value="all"' in page and 'value="selected"' in page
+
+        assert 'Api.get("/admin/config/access")' in script
+        assert 'Api.putJson("/admin/config/access"' in script
+        assert '"/access"' in script
+        assert "{ granted: !granted }" in script
+        # Фильтр списка должен уходить в запрос, иначе «без доступа» не найти.
+        query = script.split("function employeesQuery", 1)[1].split("return parts.join", 1)[0]
+        assert "employees-access-filter" in query and 'parts.push("access=' in query
+
+    def test_service_access_mode_warns_before_locking_everyone(self, script: str) -> None:
+        """Переключение на закрытый список при нуле выдач требует подтверждения."""
+        save = script.split("function saveAccessMode", 1)[1].split("function renderEmployees", 1)[0]
+        assert "window.confirm" in save
+        assert "Ни одному сотруднику не выдан доступ" in save
+
     def test_employee_editor_edits_name_department_and_pins_from_ad(
         self, script: str
     ) -> None:

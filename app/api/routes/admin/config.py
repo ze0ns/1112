@@ -8,13 +8,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.deps import AdminDep, PdfConversionDep, SettingsServiceDep
+from app.api.deps import AdminDep, PdfConversionDep, ServiceAccessDep, SettingsServiceDep
 from app.schemas import (
     LDAPConfigRead,
     LDAPConfigUpdate,
     PdfConverterConfigRead,
     PdfConverterConfigUpdate,
     PdfConverterTestResult,
+    ServiceAccessPolicyRead,
+    ServiceAccessPolicyUpdate,
     SMTPConfigRead,
     SMTPConfigUpdate,
     SMTPTestRequest,
@@ -81,6 +83,32 @@ async def test_pdf_converter(
     principal: AdminDep, service: PdfConversionDep
 ) -> PdfConverterTestResult:
     return await service.test_llm()
+
+
+@router.get(
+    "/access",
+    response_model=ServiceAccessPolicyRead,
+    summary="Кто из сотрудников имеет доступ к сервису",
+)
+async def get_access_policy(
+    principal: AdminDep, service: ServiceAccessDep
+) -> ServiceAccessPolicyRead:
+    """Режим и счётчики: переключать «закрытый список» вслепую нельзя."""
+    return await service.policy()
+
+
+@router.put(
+    "/access",
+    response_model=ServiceAccessPolicyRead,
+    summary="Изменить режим доступа заявителей",
+)
+async def update_access_policy(
+    payload: ServiceAccessPolicyUpdate,
+    principal: AdminDep,
+    service: ServiceAccessDep,
+) -> ServiceAccessPolicyRead:
+    """``selected`` начинает учитывать выданные разрешения, ничего не отзывая."""
+    return await service.set_mode(payload.mode, actor=principal.name)
 
 
 @router.post(

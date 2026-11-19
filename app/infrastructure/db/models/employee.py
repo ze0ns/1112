@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    false,
     true,
 )
 from sqlalchemy import text as sql_text
@@ -35,6 +36,8 @@ class Employee(UUIDPrimaryKeyMixin, Base):
         # карточки, поэтому выборки всегда идут по активным записям.
         Index("ix_employees_org_active", "organization", "is_active"),
         Index("ix_employees_dept_active", "department", "is_active"),
+        # «Кому выдан доступ» — штатный фильтр админского списка.
+        Index("ix_employees_service_access", "service_access"),
     )
 
     username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
@@ -71,6 +74,15 @@ class Employee(UUIDPrimaryKeyMixin, Base):
         nullable=False, default=0, server_default=sql_text("0")
     )
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
+    #: Личное разрешение войти в сервис. Учитывается только в режиме
+    #: ``selected`` (``service_access_configuration``); в режиме ``all`` входит
+    #: любой активный сотрудник AD, и флаг ничего не меняет.
+    #:
+    #: Поле намеренно не входит в ``_TRACKED_FIELDS`` синхронизации: решение о
+    #: доступе принимает ИТ-отдел, каталог его не перезаписывает.
+    service_access: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false()
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     #: Поля, которые администратор изменил вручную. Синхронизация с AD их

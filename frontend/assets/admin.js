@@ -23,6 +23,7 @@ var Admin = (function () {
     loaded: {},
     users: { page: 1, total: 0 },
     employees: { page: 1, total: 0 },
+    access: { mode: "all", granted: 0, active_total: 0 },
     sections: { items: [], current: null } // current: null = ничего не выбрано
   };
 
@@ -213,6 +214,9 @@ var Admin = (function () {
       return loadUsers();
     }
     if (name === "employees") {
+      // Режим доступа и список людей читаются вместе: подсказка над таблицей
+      // должна соответствовать тем же карточкам.
+      loadAccessPolicy();
       return loadEmployees();
     }
     if (name === "sections") {
@@ -816,7 +820,63 @@ var Admin = (function () {
     if (q) {
       parts.push("q=" + encodeURIComponent(q));
     }
+    var access = el("employees-access-filter").value;
+    if (access) {
+      parts.push("access=" + encodeURIComponent(access));
+    }
     return parts.join("&");
+  }
+
+  /* -- доступ заявителей к сервису --------------------------------------- */
+  function accessHint(policy) {
+    if (policy.mode === "selected") {
+      return "Закрытый список: из " + policy.active_total + " активных сотрудников " +
+        "доступ выдан " + policy.granted + ". Остальные получат отказ при входе.";
+    }
+    return "Сейчас входит любой активный сотрудник (доступ выдан вручную " +
+      policy.granted + " из " + policy.active_total + " — в этом режиме флаг ни на что " +
+      "не влияет).";
+  }
+
+  function applyAccessPolicy(policy) {
+    state.access = policy;
+    el("access-mode").value = policy.mode;
+    el("access-hint").textContent = accessHint(policy);
+  }
+
+  function loadAccessPolicy() {
+    return Api.get("/admin/config/access").then(function (policy) {
+      applyAccessPolicy(policy);
+      state.loaded.access = true;
+      return policy;
+    }).catch(function (error) {
+      notice(error.message, "error");
+      return null;
+    });
+  }
+
+  function saveAccessMode() {
+    var mode = el("access-mode").value;
+    var selectedCount = mode === "selected" ? state.access.granted : 0;
+    if (mode === "selected" && selectedCount === 0) {
+      if (!window.confirm(
+        "Ни одному сотруднику не выдан доступ: с закрытым списком в сервис " +
+        "не войдёт ни один заявитель. Продолжить?"
+      )) {
+        el("access-mode").value = state.access.mode;
+        return Promise.resolve(null);
+      }
+    }
+    return run(
+      el("access-save"),
+      Api.putJson("/admin/config/access", { mode: mode }),
+      "Режим доступа сохранён"
+    ).then(function (policy) {
+      if (policy) {
+        applyAccessPolicy(policy);
+      }
+      return policy;
+    });
   }
 
   // Пустое поле формы = «очистить» (сервер приводит пустую строку к null).
@@ -859,6 +919,7 @@ var Admin = (function () {
     if (employee.sort_order > 0) {
       facts.push("порядок " + employee.sort_order);
     }
+    facts.push(employee.service_access ? "доступ к сервису выдан" : "доступа к сервису нет");
     body.appendChild(tag("p", "text-xs text-slate-500", facts.join(" · ")));
     body.appendChild(tag("p", "text-xs text-slate-400",
       employee.last_synced_at
@@ -871,6 +932,36 @@ var Admin = (function () {
       renderEmployeeEditor(row, employee);
     });
     line.appendChild(edit);
+
+    if (employee.is_active) {
+      // Личное разрешение: отзывов применяется сразу, без ожидания токена.
+      var granted = Boolean(employee.service_access);
+      var access = button(
+        granted ? "Отозвать доступ" : "Выдать доступ",
+        granted
+          ? "px-2 py-1 rounded border border-amber-300 text-amber-800 text-sm hover:bg-amber-50"
+          : "px-2 py-1 rounded border border-emerald-300 text-emerald-700 text-sm hover:bg-emerald-50"
+      );
+      access.title = granted
+        ? "Перестать пускать сотрудника в сервис; заявки и карточка сохранятся"
+        : "Разрешить вход в сервис; работает в режиме «только с доступом»";
+      access.addEventListener("click", function () {
+        run(
+          access,
+          Api.putJson(
+            "/admin/employees/" + encodeURIComponent(employee.id) + "/access",
+            { granted: !granted }
+          ),
+          granted ? "Доступ отозван" : "Доступ выдан"
+        ).then(function (updated) {
+          if (updated) {
+            renderEmployeeView(row, updated);
+          }
+          return loadAccessPolicy();
+        });
+      });
+      line.appendChild(access);
+    }
 
     if (employee.is_active) {
       var remove = button(
@@ -1326,7 +1417,15 @@ var Admin = (function () {
       state.employees.page = 1;
       loadEmployees();
     });
-    el("employees-reload").addEventListener("click", loadEmployees);
+    el("employees-access-filter").addEventListener("change", function () {
+      state.employees.page = 1;
+      loadEmployees();
+    });
+    el("access-save").addEventListener("click", saveAccessMode);
+    el("employees-reload").addEventListener("click", function () {
+      loadAccessPolicy();
+      return loadEmployees();
+    });
     el("employees-prev").addEventListener("click", function () {
       if (state.employees.page > 1) {
         state.employees.page -= 1;
