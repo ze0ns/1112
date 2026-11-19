@@ -84,9 +84,10 @@ class DocumentConversionConfiguration(TimestampMixin, Base):
         default=Decimal("0.20"),
         server_default=text("0.20"),
     )
-    #: Таймаут одного запроса к модели, секунды.
+    #: Таймаут одного запроса к модели, секунды. Скан на 3 страницы после OCR —
+    #: ~14 тыс. символов, ответ занимает 50–60 с, поэтому дефолт с запасом.
     llm_timeout: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=60, server_default=text("60")
+        Integer, nullable=False, default=180, server_default=text("180")
     )
 
     #: Пустая модель или URL — «LLM не настроена»: конвертер работает без неё.
