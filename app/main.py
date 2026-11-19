@@ -41,6 +41,7 @@ PAGES: dict[str, str] = {
     "/workspace": "workspace/index.html",
     "/workspace/config": "workspace/admin.html",
     "/workspace/phonebook": "workspace/phonebook.html",
+    "/workspace/tools/pdf": "workspace/tools-pdf.html",
     "/phonebook": "phonebook.html",
     "/phonebook/print": "phonebook-print.html",
 }

@@ -15,6 +15,7 @@
     <nav class="ml-auto flex flex-wrap items-center gap-3 text-sm">
       <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace">Пул заявок</a>
       <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/phonebook">Справочник</a>
+      <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/tools/pdf">PDF → Word/Excel</a>
       <span id="who" class="text-slate-200"></span>
       <span id="role" class="text-xs px-2 py-0.5 rounded-full bg-slate-700"></span>
       <button id="logout" type="button" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Выйти</button>
@@ -47,6 +48,8 @@
             class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">Сотрудники</button>
     <button type="button" data-admin-tab="sections"
             class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">Справочник</button>
+    <button type="button" data-admin-tab="pdf"
+            class="admin-tab px-3 py-1.5 rounded text-sm border border-slate-300">PDF → Word/Excel</button>
   </nav>
 
   <!-- Active Directory -->
@@ -361,6 +364,68 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- PDF -> Word/Excel -->
+  <section data-panel="pdf" class="hidden bg-white rounded-lg shadow p-4 space-y-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <div>
+        <h2 class="text-lg font-semibold">Конвертер PDF → Word/Excel</h2>
+        <p class="text-sm text-slate-600">
+          Модель структурирует текст документа (заголовки, абзацы, таблицы).
+          Без модели конвертер работает, но документ собирается простыми абзацами.
+        </p>
+      </div>
+      <div class="ml-auto flex gap-2">
+        <button id="pdf-reload" type="button" class="px-3 py-1.5 rounded border border-slate-300 text-sm">Обновить</button>
+        <button id="pdf-test" type="button" class="px-3 py-1.5 rounded bg-slate-900 text-white text-sm hover:bg-slate-800">
+          Проверить модель
+        </button>
+      </div>
+    </div>
+
+    <p id="pdf-test-result" class="hidden text-sm rounded px-3 py-2"></p>
+
+    <form id="pdf-form" class="grid gap-3 md:grid-cols-2">
+      <label class="text-sm md:col-span-2 flex items-center gap-2">
+        <input id="pdf-enabled" name="enabled" type="checkbox" class="rounded border-slate-300">
+        <span>Инструмент включён (доступен инженерам в рабочем месте)</span>
+      </label>
+      <label class="text-sm md:col-span-2">
+        <span class="text-slate-600">Адрес API модели (OpenAI-совместимый, например https://api.openai.com/v1)</span>
+        <input id="pdf-base-url" name="llm_base_url" maxlength="500"
+               class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="https://api.example.local/v1">
+      </label>
+      <label class="text-sm">
+        <span class="text-slate-600">Имя модели</span>
+        <input id="pdf-model" name="llm_model" maxlength="200"
+               class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="gpt-4o-mini">
+      </label>
+      <label class="text-sm">
+        <span class="text-slate-600">Температура (0–2)</span>
+        <input id="pdf-temperature" name="llm_temperature" type="number" min="0" max="2" step="0.05"
+               class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="0.20">
+      </label>
+      <label class="text-sm md:col-span-2">
+        <span class="text-slate-600">API-ключ</span>
+        <input id="pdf-api-key" name="llm_api_key" type="password" autocomplete="new-password" maxlength="512"
+               class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="Пустое поле — не менять">
+        <span id="pdf-api-key-hint" class="text-xs text-slate-500"></span>
+      </label>
+      <label class="text-sm">
+        <span class="text-slate-600">Таймаут запроса, секунды</span>
+        <input id="pdf-timeout" name="llm_timeout" type="number" min="5" max="300"
+               class="mt-1 w-full rounded border border-slate-300 px-3 py-2" placeholder="60">
+      </label>
+      <label class="text-sm md:col-span-2">
+        <span class="text-slate-600">Системный промт</span>
+        <textarea id="pdf-system-prompt" name="llm_system_prompt" rows="8" maxlength="20000"
+                  class="mt-1 w-full rounded border border-slate-300 px-3 py-2 font-mono text-xs"></textarea>
+      </label>
+      <div class="md:col-span-2">
+        <button id="pdf-save" type="submit" class="px-4 py-2 rounded bg-blue-700 text-white text-sm hover:bg-blue-800">Сохранить</button>
+      </div>
+    </form>
   </section>
 </main>
 

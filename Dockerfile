@@ -9,6 +9,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# PDF converter: poppler renders pages for OCR, tesseract recognises them.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        poppler-utils \
+        tesseract-ocr \
+        tesseract-ocr-rus \
+    && rm -rf /var/lib/apt/lists/*
+
 # Non-root runtime user.
 RUN useradd --uid 1001 --gid 0 --no-create-home --shell /usr/sbin/nologin app
 
@@ -23,8 +31,8 @@ RUN pip install --no-cache-dir .
 # Drop in-tree build artifacts left by setuptools.
 RUN rm -rf /app/build /app/helpdesk.egg-info
 
-# Writable uploads directory owned by the runtime user (group 0 is root).
-RUN mkdir -p /app/var/uploads && chown -R app:0 /app/var
+# Writable uploads / converted-files directories owned by the runtime user (group 0 is root).
+RUN mkdir -p /app/var/uploads /app/var/pdf-conversions && chown -R app:0 /app/var
 
 USER app
 

@@ -10,6 +10,10 @@ TicketAttachment and TicketLog.
 from app.infrastructure.db.models.attachment import TicketAttachment
 from app.infrastructure.db.models.category import Category
 from app.infrastructure.db.models.config import ADConfiguration, SMTPConfiguration
+from app.infrastructure.db.models.document_conversion import (
+    DEFAULT_SYSTEM_PROMPT,
+    DocumentConversionConfiguration,
+)
 from app.infrastructure.db.models.employee import Employee
 from app.infrastructure.db.models.enums import (
     SMTPEncryption,
@@ -27,6 +31,8 @@ from app.infrastructure.db.models.user import User
 __all__ = [
     "ADConfiguration",
     "Category",
+    "DEFAULT_SYSTEM_PROMPT",
+    "DocumentConversionConfiguration",
     "Employee",
     "PhonebookNode",
     "PhonebookOrganization",

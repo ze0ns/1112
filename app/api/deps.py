@@ -43,6 +43,7 @@ from app.services.auth import AuthService, principal_for_employee, principal_for
 from app.services.categories import CategoryService
 from app.services.employee_sync import EmployeeSyncService
 from app.services.org_logo import OrganizationLogoService, logo_storage
+from app.services.pdf_conversion import PdfConversionService
 from app.services.phonebook import PhonebookService
 from app.services.phonebook_admin import PhonebookAdminService
 from app.services.phonebook_feedback import PhonebookFeedbackService
@@ -155,6 +156,10 @@ def get_settings_service(session: SessionDep) -> SettingsService:
     return SettingsService(session, ConfigRepository(session))
 
 
+def get_pdf_conversion(session: SessionDep) -> PdfConversionService:
+    return PdfConversionService(session, ConfigRepository(session))
+
+
 def get_phonebook(session: SessionDep) -> PhonebookService:
     return PhonebookService(
         EmployeeRepository(session),
@@ -234,6 +239,7 @@ AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
+PdfConversionDep = Annotated[PdfConversionService, Depends(get_pdf_conversion)]
 EmployeeSyncDep = Annotated[EmployeeSyncService, Depends(get_employee_sync)]
 PhonebookDep = Annotated[PhonebookService, Depends(get_phonebook)]
 PhonebookAdminDep = Annotated[PhonebookAdminService, Depends(get_phonebook_admin)]

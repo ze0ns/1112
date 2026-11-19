@@ -13,7 +13,7 @@ var Admin = (function () {
   "use strict";
 
   var PAGE_SIZE = 20;
-  var TABS = ["ldap", "smtp", "categories", "users", "employees", "sections"];
+  var TABS = ["ldap", "smtp", "categories", "users", "employees", "sections", "pdf"];
   var LOGO_MAX_BYTES = 1024 * 1024; // зеркало LOGO_MAX_SIZE на сервере
   var LOGO_MIME = ["image/png", "image/jpeg", "image/webp"];
 
@@ -218,6 +218,9 @@ var Admin = (function () {
     if (name === "sections") {
       return loadSections();
     }
+    if (name === "pdf") {
+      return loadPdf();
+    }
     return Promise.resolve(null);
   }
 
@@ -375,6 +378,92 @@ var Admin = (function () {
       el("smtp-test-result").textContent = "Письмо принято для " + result.to +
         (result.message_id ? " (id: " + result.message_id + ")" : "");
       notice("Тестовое письмо отправлено");
+    });
+  }
+
+  /* -- PDF -> Word/Excel ------------------------------------------------ */
+  function applyPdf(cfg) {
+    el("pdf-enabled").checked = Boolean(cfg.enabled);
+    el("pdf-base-url").value = cfg.llm_base_url || "";
+    el("pdf-model").value = cfg.llm_model || "";
+    el("pdf-temperature").value = cfg.llm_temperature;
+    el("pdf-timeout").value = cfg.llm_timeout;
+    el("pdf-system-prompt").value = cfg.llm_system_prompt || "";
+    el("pdf-api-key").value = "";
+    el("pdf-api-key-hint").textContent = cfg.llm_api_key_set
+      ? "Ключ задан. Пустое поле — не менять."
+      : "Ключ не задан.";
+  }
+
+  function loadPdf() {
+    return Api.get("/admin/config/pdf-converter").then(function (cfg) {
+      applyPdf(cfg);
+      state.loaded.pdf = true;
+      return cfg;
+    }).catch(function (error) {
+      notice(error.message, "error");
+      return null;
+    });
+  }
+
+  function temperatureValue() {
+    var raw = el("pdf-temperature").value.trim();
+    if (!raw) {
+      return 0.2;
+    }
+    var value = Number(raw.replace(",", "."));
+    if (!isFinite(value) || value < 0 || value > 2) {
+      throw new Error("Поле «Температура»: число от 0 до 2");
+    }
+    return value;
+  }
+
+  function savePdf(event) {
+    event.preventDefault();
+    var payload;
+    try {
+      payload = {
+        enabled: el("pdf-enabled").checked,
+        llm_base_url: el("pdf-base-url").value.trim(),
+        llm_model: el("pdf-model").value.trim(),
+        llm_temperature: temperatureValue(),
+        llm_timeout: numberValue("pdf-timeout", "Таймаут", 60, 5, 300),
+        llm_system_prompt: el("pdf-system-prompt").value.trim()
+      };
+    } catch (error) {
+      notice(error.message, "error");
+      return;
+    }
+    var key = el("pdf-api-key").value.trim();
+    if (key) {
+      payload.llm_api_key = key;
+    }
+    run(
+      el("pdf-save"),
+      Api.putJson("/admin/config/pdf-converter", payload),
+      "Настройки конвертера сохранены"
+    ).then(function (cfg) {
+      if (cfg) {
+        applyPdf(cfg);
+      }
+    });
+  }
+
+  function testPdf() {
+    var trigger = el("pdf-test");
+    var box = el("pdf-test-result");
+    trigger.disabled = true;
+    box.className = "hidden text-sm rounded px-3 py-2";
+    box.textContent = "";
+    Api.postJson("/admin/config/pdf-converter/test", {}).then(function (result) {
+      box.className = "text-sm rounded px-3 py-2 bg-emerald-50 text-emerald-800 border border-emerald-200";
+      box.textContent = "Модель «" + result.model + "» ответила за " + result.latency_ms +
+        " мс: " + result.reply;
+    }).catch(function (error) {
+      box.className = "text-sm rounded px-3 py-2 bg-red-50 text-red-800 border border-red-200";
+      box.textContent = error.message || "Модель недоступна";
+    }).finally(function () {
+      trigger.disabled = false;
     });
   }
 
@@ -1200,6 +1289,16 @@ var Admin = (function () {
       });
     });
     el("smtp-test-form").addEventListener("submit", testSmtp);
+
+    el("pdf-form").addEventListener("submit", savePdf);
+    el("pdf-reload").addEventListener("click", function () {
+      loadPdf().then(function (cfg) {
+        if (cfg) {
+          notice("Параметры обновлены");
+        }
+      });
+    });
+    el("pdf-test").addEventListener("click", testPdf);
 
     el("category-create-form").addEventListener("submit", createCategory);
     el("categories-reload").addEventListener("click", loadCategories);

@@ -12,7 +12,11 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.db.models import ADConfiguration, SMTPConfiguration
+from app.infrastructure.db.models import (
+    ADConfiguration,
+    DocumentConversionConfiguration,
+    SMTPConfiguration,
+)
 
 SINGLETON_ID = 1
 
@@ -41,6 +45,18 @@ SMTP_FIELDS: frozenset[str] = frozenset(
         "from_email",
         "it_email",
         "timeout",
+    }
+)
+
+PDF_CONVERTER_FIELDS: frozenset[str] = frozenset(
+    {
+        "enabled",
+        "llm_base_url",
+        "llm_model",
+        "llm_api_key_encrypted",
+        "llm_system_prompt",
+        "llm_temperature",
+        "llm_timeout",
     }
 )
 
@@ -76,6 +92,17 @@ class ConfigRepository:
             await self._session.flush()
         return config
 
+    async def get_pdf_converter(self, *, create: bool = True) -> DocumentConversionConfiguration:
+        """Return the PDF converter settings row, creating a blank one on first use."""
+        config = await self._session.get(DocumentConversionConfiguration, SINGLETON_ID)
+        if config is None:
+            if not create:
+                raise LookupError("document_conversion_configuration row is missing")
+            config = DocumentConversionConfiguration(id=SINGLETON_ID)
+            self._session.add(config)
+            await self._session.flush()
+        return config
+
     async def upsert_ad(self, values: Mapping[str, Any]) -> ADConfiguration:
         _check_fields(values, AD_FIELDS, "ad_configuration")
         config = await self.get_ad()
@@ -87,6 +114,16 @@ class ConfigRepository:
     async def upsert_smtp(self, values: Mapping[str, Any]) -> SMTPConfiguration:
         _check_fields(values, SMTP_FIELDS, "smtp_configuration")
         config = await self.get_smtp()
+        for key, value in values.items():
+            setattr(config, key, value)
+        await self._session.flush()
+        return config
+
+    async def upsert_pdf_converter(
+        self, values: Mapping[str, Any]
+    ) -> DocumentConversionConfiguration:
+        _check_fields(values, PDF_CONVERTER_FIELDS, "document_conversion_configuration")
+        config = await self.get_pdf_converter()
         for key, value in values.items():
             setattr(config, key, value)
         await self._session.flush()

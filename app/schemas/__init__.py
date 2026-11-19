@@ -19,6 +19,12 @@ from app.schemas.config import (
     SMTPTestResult,
     SyncAccepted,
 )
+from app.schemas.document_conversion import (
+    PdfConversionResult,
+    PdfConverterConfigRead,
+    PdfConverterConfigUpdate,
+    PdfConverterTestResult,
+)
 from app.schemas.employee import (
     DepartmentNode,
     EmployeeRead,
@@ -88,6 +94,10 @@ __all__ = [
     "PublicNode",
     "MessageRead",
     "Page",
+    "PdfConversionResult",
+    "PdfConverterConfigRead",
+    "PdfConverterConfigUpdate",
+    "PdfConverterTestResult",
     "PhonebookEntry",
     "SMTPConfigRead",
     "SMTPConfigUpdate",

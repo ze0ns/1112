@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helpdesk — PDF в Word и Excel</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="icon" href="data:,">
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900" data-workspace-page="pdf-tools" data-token-key="helpdesk_staff_token">
+<header class="bg-slate-900 text-slate-50">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="text-lg font-semibold">Helpdesk</h1>
+    <p class="text-sm text-slate-300">PDF в Word и Excel</p>
+    <div class="ml-auto flex items-center gap-3 text-sm">
+      <span id="who" class="text-slate-200"></span>
+      <span id="role" class="text-xs px-2 py-0.5 rounded-full bg-slate-700"></span>
+      <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace">К заявкам</a>
+      <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/phonebook">Справочник</a>
+      <a id="admin-link" class="hidden px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/config">Настройки</a>
+      <button id="logout" type="button" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Выйти</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-4xl mx-auto px-4 py-6 space-y-5">
+  <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
+    <h2 class="font-semibold text-amber-900">Нужен локальный вход ИТ-отдела</h2>
+    <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
+    <a class="inline-block mt-3 px-3 py-1.5 rounded bg-amber-700 text-white"
+       href="/workspace/login">Войти как инженер</a>
+  </div>
+
+  <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
+
+  <section id="converter-panel" class="hidden bg-white rounded-lg shadow p-5 space-y-4">
+    <div>
+      <h2 class="text-lg font-semibold">Преобразование PDF</h2>
+      <p class="text-sm text-slate-600 mt-1">
+        Загрузите PDF — сервис сам определит, есть ли в нём текстовый слой или это
+        сканы. Сканы распознаются OCR, затем документ структурируется моделью.
+        На выходе — файл Word с текстом и таблицами и файл Excel (по листу на
+        каждую таблицу).
+      </p>
+    </div>
+
+    <form id="convert-form" class="space-y-3">
+      <label class="block text-sm">
+        <span class="text-slate-600">PDF-файл (до 25 МБ, до 200 страниц)</span>
+        <input id="pdf-file" type="file" accept="application/pdf,.pdf"
+               class="mt-1 block w-full text-sm rounded border border-slate-300 bg-white px-3 py-2" />
+      </label>
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="convert-submit" type="submit"
+                class="px-4 py-2 rounded bg-blue-700 text-white text-sm hover:bg-blue-800 disabled:opacity-50">
+          Преобразовать
+        </button>
+        <span id="convert-status" class="text-sm text-slate-500"></span>
+      </div>
+    </form>
+
+    <div id="result" class="hidden rounded border border-slate-200 bg-slate-50 p-4 space-y-3">
+      <h3 class="font-semibold">Готово</h3>
+      <dl class="grid gap-1 text-sm sm:grid-cols-2">
+        <div class="flex gap-2"><dt class="text-slate-500">Тип PDF</dt><dd id="result-kind"></dd></div>
+        <div class="flex gap-2"><dt class="text-slate-500">Страниц</dt><dd id="result-pages"></dd></div>
+        <div class="flex gap-2"><dt class="text-slate-500">С текстовым слоем</dt><dd id="result-text-pages"></dd></div>
+        <div class="flex gap-2"><dt class="text-slate-500">Сканов</dt><dd id="result-image-pages"></dd></div>
+        <div class="flex gap-2"><dt class="text-slate-500">OCR</dt><dd id="result-ocr"></dd></div>
+        <div class="flex gap-2"><dt class="text-slate-500">Модель</dt><dd id="result-llm"></dd></div>
+      </dl>
+      <ul id="result-warnings" class="hidden list-disc list-inside text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3 space-y-1"></ul>
+      <div class="flex flex-wrap gap-2">
+        <button id="download-docx" type="button"
+                class="px-4 py-2 rounded bg-emerald-700 text-white text-sm hover:bg-emerald-800">
+          Скачать Word (.docx)
+        </button>
+        <button id="download-xlsx" type="button"
+                class="px-4 py-2 rounded bg-emerald-700 text-white text-sm hover:bg-emerald-800">
+          Скачать Excel (.xlsx)
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section id="how-panel" class="hidden bg-white rounded-lg shadow p-5 text-sm text-slate-600 space-y-2">
+    <h2 class="text-lg font-semibold text-slate-900">Как это работает</h2>
+    <p><strong>Обычный PDF</strong> (текстовый слой) — текст извлекается напрямую, без распознавания.</p>
+    <p><strong>PDF из сканов/картинок</strong> — страницы отрисовываются и распознаются OCR
+      (tesseract, русский и английский). Это медленнее: несколько секунд на страницу.</p>
+    <p><strong>Модель</strong> дополнительно структурирует текст: заголовки, абзацы, списки и таблицы.
+      Адрес API, модель, ключ, системный промт и температура задаются в
+      <a class="text-blue-700 hover:underline" href="/workspace/config#pdf">настройках</a>.
+      Если модель не настроена или недоступна, документ всё равно собирается —
+      простым разбиением на абзацы, а в результате появится предупреждение.</p>
+    <p>Файлы результатов хранятся два часа, скачать их может автор конвертации или администратор.</p>
+  </section>
+</main>
+
+<script src="/assets/api.js"></script>
+<script src="/assets/pdf-tools.js"></script>
+</body>
+</html>

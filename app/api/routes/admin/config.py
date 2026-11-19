@@ -8,10 +8,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.deps import AdminDep, SettingsServiceDep
+from app.api.deps import AdminDep, PdfConversionDep, SettingsServiceDep
 from app.schemas import (
     LDAPConfigRead,
     LDAPConfigUpdate,
+    PdfConverterConfigRead,
+    PdfConverterConfigUpdate,
+    PdfConverterTestResult,
     SMTPConfigRead,
     SMTPConfigUpdate,
     SMTPTestRequest,
@@ -43,6 +46,41 @@ async def update_smtp(
     payload: SMTPConfigUpdate, principal: AdminDep, service: SettingsServiceDep
 ) -> SMTPConfigRead:
     return await service.update_smtp(payload)
+
+
+@router.get(
+    "/pdf-converter",
+    response_model=PdfConverterConfigRead,
+    summary="Настройки конвертера PDF",
+)
+async def get_pdf_converter(
+    principal: AdminDep, service: PdfConversionDep
+) -> PdfConverterConfigRead:
+    return await service.get_config()
+
+
+@router.put(
+    "/pdf-converter",
+    response_model=PdfConverterConfigRead,
+    summary="Сохранить настройки конвертера PDF",
+)
+async def update_pdf_converter(
+    payload: PdfConverterConfigUpdate,
+    principal: AdminDep,
+    service: PdfConversionDep,
+) -> PdfConverterConfigRead:
+    return await service.update_config(payload)
+
+
+@router.post(
+    "/pdf-converter/test",
+    response_model=PdfConverterTestResult,
+    summary="Проверить соединение с моделью конвертера",
+)
+async def test_pdf_converter(
+    principal: AdminDep, service: PdfConversionDep
+) -> PdfConverterTestResult:
+    return await service.test_llm()
 
 
 @router.post(

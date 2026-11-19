@@ -1,0 +1,394 @@
+"""PDF -> Word/Excel: классификация, LLM-разбор, сборка файлов и сервис."""
+
+from __future__ import annotations
+
+import json
+from io import BytesIO
+from uuid import uuid4
+
+import httpx
+import pytest
+from docx import Document
+from openpyxl import load_workbook
+
+from app.core.config import settings
+from app.core.exceptions import Conflict, IntegrationError, NotFound
+from app.core.security import Principal
+from app.infrastructure.llm import LLMClient, LLMConfigData, LLMError
+from app.infrastructure.repositories.configs import ConfigRepository
+from app.services import pdf_conversion as pdf_module
+from app.services.pdf_conversion import (
+    PdfConversionService,
+    blocks_from_text,
+    build_docx,
+    build_xlsx,
+    detect_kind,
+    extract_pdf,
+    parse_document_json,
+)
+from tests.pdf_fixtures import make_blank_pdf, make_text_pdf
+
+SAMPLE_BLOCKS = [
+    {"type": "heading", "level": 1, "text": "Раздел 1"},
+    {"type": "paragraph", "text": "Первый абзац документа."},
+    {"type": "list", "items": ["Пункт 1", "Пункт 2"]},
+    {
+        "type": "table",
+        "title": "Цены",
+        "columns": ["Товар", "Цена"],
+        "rows": [["Яблоки", "10"], ["Груши", "20"]],
+    },
+]
+
+
+class TestClassification:
+    def test_all_pages_with_text_is_text(self) -> None:
+        assert detect_kind(["x" * 100, "y" * 60]) == "text"
+
+    def test_no_text_is_scanned(self) -> None:
+        assert detect_kind(["", "   "]) == "scanned"
+
+    def test_mix_is_mixed(self) -> None:
+        assert detect_kind(["x" * 100, ""]) == "mixed"
+
+    def test_empty_document_is_scanned(self) -> None:
+        assert detect_kind([]) == "scanned"
+
+    def test_extract_reads_text_layer(self, tmp_path) -> None:
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+
+        extracted = extract_pdf(source)
+
+        assert extracted.kind == "text"
+        assert extracted.text_pages == 1
+        assert extracted.image_pages == 0
+        assert not extracted.ocr_used
+        assert "Hello PDF world" in extracted.page_texts[0]
+
+    def test_scan_without_ocr_is_an_integration_error(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        source = tmp_path / "scan.pdf"
+        source.write_bytes(make_blank_pdf(1))
+        monkeypatch.setattr(pdf_module, "ocr_available", lambda: False)
+
+        with pytest.raises(IntegrationError, match="OCR"):
+            extract_pdf(source)
+
+    def test_encrypted_pdf_is_rejected(self, tmp_path) -> None:
+        source = tmp_path / "broken.pdf"
+        source.write_bytes(b"%PDF-1.4\nnot really a pdf")
+
+        with pytest.raises(Exception, match="повреждён|PDF"):
+            extract_pdf(source)
+
+
+class TestDocumentJson:
+    def test_plain_json(self) -> None:
+        raw = json.dumps(
+            {
+                "title": "Договор",
+                "blocks": [
+                    {"type": "heading", "level": 2, "text": "Предмет"},
+                    {"type": "paragraph", "text": "Поставка товаров."},
+                ],
+            }
+        )
+
+        parsed = parse_document_json(raw)
+
+        assert parsed is not None
+        assert parsed["title"] == "Договор"
+        assert parsed["blocks"][0] == {"type": "heading", "level": 2, "text": "Предмет"}
+
+    def test_markdown_fence_and_prose_around_json(self) -> None:
+        raw = (
+            "Вот результат:\n```json\n"
+            '{"title": "", "blocks": [{"type": "paragraph", "text": "Текст"}]}\n'
+            "```\nГотово."
+        )
+
+        parsed = parse_document_json(raw)
+
+        assert parsed is not None
+        assert parsed["blocks"] == [{"type": "paragraph", "text": "Текст"}]
+
+    def test_invalid_json_returns_none(self) -> None:
+        assert parse_document_json("никакого json здесь нет") is None
+        assert parse_document_json('{"title": "x"}') is None
+        assert parse_document_json('{"blocks": "not a list"}') is None
+
+    def test_table_rows_are_padded_and_dicts_supported(self) -> None:
+        raw = json.dumps(
+            {
+                "title": "Т",
+                "blocks": [
+                    {
+                        "type": "table",
+                        "columns": ["A", "B", "C"],
+                        "rows": [["1"], {"A": "2", "B": "3", "C": "4"}],
+                    }
+                ],
+            }
+        )
+
+        parsed = parse_document_json(raw)
+
+        assert parsed is not None
+        table = parsed["blocks"][0]
+        assert table["rows"] == [["1", "", ""], ["2", "3", "4"]]
+
+    def test_unknown_blocks_are_dropped(self) -> None:
+        raw = json.dumps(
+            {"blocks": [{"type": "image"}, {"type": "paragraph", "text": "ok"}]}
+        )
+
+        parsed = parse_document_json(raw)
+
+        assert parsed is not None
+        assert len(parsed["blocks"]) == 1
+
+
+class TestFallbackBlocks:
+    def test_paragraphs_and_bullets(self) -> None:
+        blocks = blocks_from_text(
+            "Первый абзац\nс продолжением.\n\n- один\n- два\n\nВторой абзац."
+        )
+
+        assert blocks[0] == {
+            "type": "paragraph",
+            "text": "Первый абзац с продолжением.",
+        }
+        assert blocks[1] == {"type": "list", "items": ["один", "два"]}
+        assert blocks[2] == {"type": "paragraph", "text": "Второй абзац."}
+
+    def test_blank_text_gives_no_blocks(self) -> None:
+        assert blocks_from_text("   \n\n \t ") == []
+
+
+class TestBuilders:
+    def test_docx_contains_headings_lists_and_tables(self) -> None:
+        document = Document(BytesIO(build_docx("Договор", SAMPLE_BLOCKS)))
+
+        texts = [paragraph.text for paragraph in document.paragraphs]
+        assert "Договор" in texts
+        assert "Раздел 1" in texts
+        assert "Пункт 1" in texts
+        assert len(document.tables) == 1
+        table = document.tables[0]
+        assert [cell.text for cell in table.rows[0].cells] == ["Товар", "Цена"]
+        assert table.rows[2].cells[0].text == "Груши"
+
+    def test_xlsx_has_a_sheet_per_table(self) -> None:
+        workbook = load_workbook(BytesIO(build_xlsx("Договор", SAMPLE_BLOCKS)))
+
+        assert workbook.sheetnames == ["Цены"]
+        sheet = workbook["Цены"]
+        assert sheet["A1"].value == "Товар"
+        assert sheet["B3"].value == "20"
+        assert sheet.freeze_panes == "A2"
+
+    def test_xlsx_without_tables_lists_text(self) -> None:
+        blocks = [
+            {"type": "heading", "level": 1, "text": "Заголовок"},
+            {"type": "paragraph", "text": "Абзац"},
+            {"type": "list", "items": ["Пункт"]},
+        ]
+        workbook = load_workbook(BytesIO(build_xlsx("Без таблиц", blocks)))
+
+        assert workbook.sheetnames == ["Текст"]
+        sheet = workbook["Текст"]
+        assert [sheet.cell(row=row, column=1).value for row in range(1, 4)] == [
+            "Заголовок",
+            "Абзац",
+            "Пункт",
+        ]
+
+    def test_sheet_names_are_sanitized_and_unique(self) -> None:
+        blocks = [
+            {"type": "table", "title": "Отчёт/2026", "columns": ["A"], "rows": []},
+            {"type": "table", "title": "Отчёт/2026", "columns": ["B"], "rows": []},
+        ]
+        workbook = load_workbook(BytesIO(build_xlsx("x", blocks)))
+
+        assert workbook.sheetnames == ["Отчёт 2026", "Отчёт 2026 2"]
+
+
+class TestLLMClient:
+    async def test_posts_openai_payload(self) -> None:
+        captured: dict[str, object] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["url"] = str(request.url)
+            captured["auth"] = request.headers.get("authorization")
+            captured["body"] = json.loads(request.content)
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "привет"}}]}
+            )
+
+        client = LLMClient(
+            LLMConfigData(
+                base_url="https://api.local/v1",
+                model="test-model",
+                api_key="secret",
+                timeout=5,
+            ),
+            transport=httpx.MockTransport(handler),
+        )
+
+        reply = await client.chat("system", "user", temperature=0.5)
+
+        assert reply == "привет"
+        assert captured["url"] == "https://api.local/v1/chat/completions"
+        assert captured["auth"] == "Bearer secret"
+        body = captured["body"]
+        assert body["model"] == "test-model"
+        assert body["temperature"] == 0.5
+        assert body["messages"][0] == {"role": "system", "content": "system"}
+
+    async def test_full_endpoint_is_not_duplicated(self) -> None:
+        seen: dict[str, str] = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["url"] = str(request.url)
+            return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+        client = LLMClient(
+            LLMConfigData(
+                base_url="https://api.local/v1/chat/completions",
+                model="m",
+            ),
+            transport=httpx.MockTransport(handler),
+        )
+        await client.chat("s", "u")
+
+        assert seen["url"] == "https://api.local/v1/chat/completions"
+
+    async def test_error_status_becomes_llm_error(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(500, text="boom")
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with pytest.raises(LLMError, match="500"):
+            await client.chat("s", "u")
+
+    async def test_missing_choices_is_an_error(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"choices": []})
+
+        client = LLMClient(
+            LLMConfigData(base_url="https://api.local/v1", model="m"),
+            transport=httpx.MockTransport(handler),
+        )
+
+        with pytest.raises(LLMError, match="choices"):
+            await client.chat("s", "u")
+
+
+def _staff() -> Principal:
+    return Principal(id=uuid4(), kind="user", role="engineer", name="Инженер")
+
+
+class TestService:
+    async def test_converts_text_pdf_without_llm(
+        self, session, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+        service = PdfConversionService(session, ConfigRepository(session))
+        owner = _staff()
+
+        result = await service.convert(
+            source=source,
+            filename="Акт проверки.pdf",
+            principal=owner,
+        )
+
+        assert result.kind == "text"
+        assert result.pages == 1
+        assert not result.llm_used
+        docx_path = service.job_file(result.job_id, "docx", owner)
+        xlsx_path = service.job_file(result.job_id, "xlsx", owner)
+        assert docx_path.is_file() and docx_path.stat().st_size > 0
+        assert xlsx_path.is_file() and xlsx_path.stat().st_size > 0
+        assert service.download_name(result.job_id, "docx") == "Акт проверки.docx"
+
+    async def test_converts_with_llm_structure(
+        self, session, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
+        configs = ConfigRepository(session)
+        config = await configs.get_pdf_converter()
+        config.llm_base_url = "https://llm.local/v1"
+        config.llm_model = "test-model"
+        await session.flush()
+
+        payload = {
+            "title": "Договор поставки",
+            "blocks": [
+                {"type": "heading", "level": 1, "text": "Предмет договора"},
+                {"type": "table", "title": "Цены", "columns": ["Товар", "Цена"],
+                 "rows": [["Яблоки", "10"]]},
+            ],
+        }
+
+        class FakeLLM:
+            def __init__(self, llm_config) -> None:
+                self.config = llm_config
+
+            async def chat(self, system_prompt, user_prompt, *, temperature=0.2):
+                assert "Текст документа" in user_prompt
+                return json.dumps(payload, ensure_ascii=False)
+
+        monkeypatch.setattr(pdf_module, "LLMClient", FakeLLM)
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+        service = PdfConversionService(session, configs)
+
+        owner = _staff()
+        result = await service.convert(
+            source=source, filename="dogovor.pdf", principal=owner
+        )
+
+        assert result.llm_used
+        assert result.warnings == []
+        docx_path = service.job_file(result.job_id, "docx", owner)
+        document = Document(str(docx_path))
+        assert "Договор поставки" in [p.text for p in document.paragraphs]
+        assert "Предмет договора" in [p.text for p in document.paragraphs]
+        xlsx_path = service.job_file(result.job_id, "xlsx", owner)
+        workbook = load_workbook(str(xlsx_path))
+        assert workbook.sheetnames == ["Цены"]
+
+    async def test_disabled_converter_is_409(
+        self, session, tmp_path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
+        configs = ConfigRepository(session)
+        config = await configs.get_pdf_converter()
+        config.enabled = False
+        await session.flush()
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf())
+
+        with pytest.raises(Conflict, match="отключён"):
+            await PdfConversionService(session, configs).convert(
+                source=source, filename="x.pdf", principal=_staff()
+            )
+
+    async def test_foreign_job_is_not_visible(self, session, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(settings, "pdf_conversion_dir", tmp_path / "jobs")
+        source = tmp_path / "doc.pdf"
+        source.write_bytes(make_text_pdf())
+        service = PdfConversionService(session, ConfigRepository(session))
+        owner = _staff()
+        result = await service.convert(source=source, filename="x.pdf", principal=owner)
+
+        with pytest.raises(NotFound):
+            service.job_file(result.job_id, "docx", _staff())

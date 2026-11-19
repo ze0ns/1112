@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     app_secret_key: str = Field(min_length=16)
 
     upload_dir: Path = Path("var/uploads")
+    #: Готовые файлы конвертера PDF (временные, чистятся по TTL).
+    pdf_conversion_dir: Path = Path("var/pdf-conversions")
+    #: Предел страниц в одном PDF: защита от «простыней» и таймаутов OCR.
+    pdf_max_pages: int = Field(default=200, ge=1, le=2000)
+    #: Предел размера загружаемого PDF (у заявок лимит меньше — 10 МБ).
+    pdf_max_size: int = Field(default=25 * 1024 * 1024, gt=0)
+    #: Языки OCR: tesseract-пакеты через «+».
+    pdf_ocr_lang: str = "rus+eng"
+    pdf_ocr_dpi: int = Field(default=250, ge=72, le=600)
     #: Каталог собранных страниц интерфейса (шаги 25-27); читается при каждом
     #: запросе, чтобы тесты могли подменить его без пересборки приложения.
     frontend_dir: Path = Path("frontend")
