@@ -77,6 +77,14 @@ _BULLET_RE = re.compile(r"^\s*(?:[-–—•*]|\d+[.)])\s+")
 _FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*")
 _SHEET_BAD_CHARS = re.compile(r"[\\/*?:\[\]]")
 
+_CYR_RE = re.compile(r"[а-яё]", re.IGNORECASE)
+_LAT_RE = re.compile(r"[a-z]", re.IGNORECASE)
+_LATIN1_RE = re.compile(r"[\u00c0-\u00ff]")
+_DIGIT_RE = re.compile(r"\d")
+_MULTI_DIGIT_RE = re.compile(r"\d{2,}")
+_LETTER_RE = re.compile(r"[^\W\d_]", re.UNICODE)
+_TOKEN_STRIP = ".,;:!?()[]{}\"'«»—–-/\\|"
+
 _TEST_PROMPT = "Ответь одним коротким предложением: соединение с моделью работает."
 
 
@@ -91,6 +99,82 @@ class ExtractedPdf:
 
 
 # -- определение типа и извлечение ------------------------------------------
+
+
+def _text_tokens(text: str) -> list[str]:
+    """Слова текста без пунктуации; числа и пустые строки не считаются."""
+    tokens = (token.strip(_TOKEN_STRIP) for token in re.split(r"\s+", text))
+    return [token for token in tokens if token and _LETTER_RE.search(token)]
+
+
+def text_layer_metrics(text: str) -> dict[str, float]:
+    """Метрики «нормальности» текстового слоя для диагностики и эвристики."""
+    tokens = _text_tokens(text)
+    total = len(tokens) or 1
+    cyr_lat = 0
+    mixed_no_digit = 0
+    cyr_any = 0
+    cyr_multi_digit = 0
+    single = 0
+    for token in tokens:
+        has_cyr = bool(_CYR_RE.search(token))
+        has_lat = bool(_LAT_RE.search(token))
+        has_digit = bool(_DIGIT_RE.search(token))
+        if has_cyr and has_lat:
+            cyr_lat += 1
+            if not has_digit:
+                mixed_no_digit += 1
+        if has_cyr and (has_lat or has_digit):
+            cyr_any += 1
+        if has_cyr and _MULTI_DIGIT_RE.search(token):
+            cyr_multi_digit += 1
+        if len(token) == 1:
+            single += 1
+
+    letters = [ch for ch in text if ch.isalpha()]
+    latin1 = sum(1 for ch in letters if _LATIN1_RE.match(ch))
+    return {
+        "tokens": float(len(tokens)),
+        "cyr_lat": cyr_lat / total,
+        "mixed_no_digit": mixed_no_digit / total,
+        "cyr_any": cyr_any / total,
+        "cyr_multi_digit": cyr_multi_digit / total,
+        "single": single / total,
+        "latin1": latin1 / max(len(letters), 1),
+        "replacement": text.count("\ufffd") / max(len(text), 1),
+    }
+
+
+def looks_like_broken_text_layer(text: str) -> bool:
+    """Текстовый слой есть, но символы подставлены неверно.
+
+    Типичная причина — шрифт без корректной ToUnicode-таблицы: pypdf отдаёт
+    «11знповле11ш1» вместо «Изготовление». Такой текст нельзя ни показать,
+    ни отдать модели, поэтому страницу нужно распознать OCR заново.
+    """
+    stripped = text.strip()
+    if len(stripped) < TEXT_PAGE_MIN_CHARS:
+        return False
+    tokens = _text_tokens(stripped)
+    if len(tokens) < 8:
+        return False
+
+    metrics = text_layer_metrics(stripped)
+    if text.count("\ufffd") >= 5 and metrics["replacement"] > 0.002:
+        return True
+    # Mojibake: кириллица, прочитанная как Latin-1 («Ïðèëîæåíèå»).
+    if metrics["latin1"] > 0.50 and not _CYR_RE.search(stripped):
+        return True
+    # Латинские буквы внутри русских слов — почти всегда подмена глифов.
+    if metrics["mixed_no_digit"] >= 0.05:
+        return True
+    if metrics["mixed_no_digit"] >= 0.02 and metrics["cyr_any"] >= 0.15:
+        return True
+    if metrics["cyr_multi_digit"] >= 0.20 and metrics["mixed_no_digit"] >= 0.02:
+        return True
+    if metrics["single"] >= 0.30:
+        return True
+    return False
 
 
 def detect_kind(page_texts: list[str]) -> PdfKind:
@@ -146,8 +230,12 @@ def _ocr_page(path: Path, index: int) -> str:
     return recognized
 
 
-def extract_pdf(path: Path) -> ExtractedPdf:
-    """Прочитать PDF, распознать сканы и вернуть текст по страницам."""
+def extract_pdf(path: Path, *, force_ocr: bool = False) -> ExtractedPdf:
+    """Прочитать PDF, распознать сканы и вернуть текст по страницам.
+
+    ``force_ocr`` игнорирует текстовый слой и распознаёт все страницы заново —
+    на случай «кракозябр», которые эвристика не поймала.
+    """
     try:
         reader = PdfReader(str(path))
     except Exception as exc:  # noqa: BLE001 - pypdf кидает разные исключения
@@ -178,21 +266,54 @@ def extract_pdf(path: Path) -> ExtractedPdf:
         except Exception:  # noqa: BLE001 - одна битая страница не рушит документ
             page_texts.append("")
 
-    kind = detect_kind(page_texts)
-    text_pages = sum(1 for text in page_texts if len(text.strip()) >= TEXT_PAGE_MIN_CHARS)
+    broken_pages = [
+        index
+        for index, text in enumerate(page_texts)
+        if looks_like_broken_text_layer(text)
+    ]
+    for index in broken_pages:
+        logger.warning(
+            "pdf broken text layer: page=%d metrics=%s",
+            index + 1,
+            text_layer_metrics(page_texts[index]),
+        )
+
+    # «Текстовые» — только страницы с пригодным слоем: битый слой считаем
+    # изображением, даже если символов формально хватает.
+    text_pages = sum(
+        1
+        for index, text in enumerate(page_texts)
+        if len(text.strip()) >= TEXT_PAGE_MIN_CHARS and index not in broken_pages
+    )
     image_pages = pages - text_pages
     warnings: list[str] = []
     ocr_used = False
+    ocr_pages: set[int] = set()
 
-    if image_pages:
+    if force_ocr:
+        needs_ocr = list(range(pages))
+    else:
+        needs_ocr = [
+            index
+            for index, text in enumerate(page_texts)
+            if len(text.strip()) < TEXT_PAGE_MIN_CHARS or index in broken_pages
+        ]
+
+    if needs_ocr:
         if not ocr_available():
             logger.warning(
-                "pdf ocr unavailable: pages=%d image_pages=%d text_pages=%d "
+                "pdf ocr unavailable: pages=%d needs_ocr=%d text_pages=%d force=%s "
                 "(tesseract not found in PATH)",
                 pages,
-                image_pages,
+                len(needs_ocr),
                 text_pages,
+                force_ocr,
             )
+            if force_ocr:
+                raise IntegrationError(
+                    "Принудительное OCR недоступно: установите tesseract-ocr "
+                    "и tesseract-ocr-rus."
+                )
             if text_pages == 0:
                 raise IntegrationError(
                     "PDF состоит из изображений, а OCR не установлен. "
@@ -203,21 +324,55 @@ def extract_pdf(path: Path) -> ExtractedPdf:
                 "эти страницы пропущены"
             )
         else:
-            for index, text in enumerate(page_texts):
-                if len(text.strip()) >= TEXT_PAGE_MIN_CHARS:
-                    continue
+            if force_ocr:
+                warnings.append(
+                    "Включено принудительное OCR: текстовый слой заменён распознанным"
+                )
+            for index in needs_ocr:
                 recognized = _ocr_page(path, index)
                 if recognized.strip():
                     page_texts[index] = recognized
                     ocr_used = True
+                    ocr_pages.add(index)
+                elif index in broken_pages:
+                    warnings.append(
+                        f"Страница {index + 1}: текстовый слой повреждён, "
+                        "OCR не дал текста — оставлен исходный"
+                    )
+                elif force_ocr:
+                    warnings.append(
+                        f"Страница {index + 1}: OCR не дал текста — оставлен исходный"
+                    )
+
+    if broken_pages:
+        replaced = len(ocr_pages & set(broken_pages))
+        if replaced:
+            warnings.append(
+                "Текстовый слой PDF повреждён (неверная кодировка шрифта) — "
+                f"страниц распознано заново: {replaced}"
+            )
+        else:
+            warnings.append(
+                "Текстовый слой PDF повреждён (неверная кодировка шрифта), "
+                "OCR не выполнено — текст может быть нечитаемым"
+            )
+
+    if ocr_pages:
+        kind: PdfKind = "scanned" if len(ocr_pages) == pages else "mixed"
+    else:
+        kind = detect_kind(page_texts)
 
     logger.info(
-        "pdf extracted: pages=%d kind=%s text_pages=%d image_pages=%d ocr=%s warnings=%d",
+        "pdf extracted: pages=%d kind=%s text_pages=%d image_pages=%d ocr=%s "
+        "ocr_pages=%d broken_pages=%d force_ocr=%s warnings=%d",
         pages,
         kind,
         text_pages,
         image_pages,
         ocr_used,
+        len(ocr_pages),
+        len(broken_pages),
+        force_ocr,
         len(warnings),
     )
 
@@ -584,6 +739,7 @@ class PdfConversionService:
         source: Path,
         filename: str,
         principal: Principal,
+        force_ocr: bool = False,
     ) -> PdfConversionResult:
         job_id = uuid.uuid4()
         started = time.perf_counter()
@@ -592,11 +748,12 @@ class PdfConversionService:
         except OSError:
             size = 0
         logger.info(
-            "pdf convert start: job=%s filename=%r size=%d owner=%s",
+            "pdf convert start: job=%s filename=%r size=%d owner=%s force_ocr=%s",
             job_id,
             filename,
             size,
             principal.id,
+            force_ocr,
         )
 
         config = await self._configs.get_pdf_converter()
@@ -607,7 +764,7 @@ class PdfConversionService:
             raise Conflict("Конвертер PDF отключён администратором")
 
         extract_started = time.perf_counter()
-        extracted = await asyncio.to_thread(extract_pdf, source)
+        extracted = await asyncio.to_thread(extract_pdf, source, force_ocr=force_ocr)
         logger.info(
             "pdf convert extracted: job=%s kind=%s pages=%d text_pages=%d "
             "image_pages=%d ocr=%s duration_ms=%d",

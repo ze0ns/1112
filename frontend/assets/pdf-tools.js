@@ -140,7 +140,12 @@ var PdfTools = (function () {
     setBusy(true);
     show(el("result"), false);
     el("convert-status").textContent = "Загружаем и обрабатываем: OCR и модель могут занять минуту…";
-    Api.postMultipart("/workspace/tools/pdf/convert", {}, file, "file")
+    Api.postMultipart(
+      "/workspace/tools/pdf/convert",
+      { force_ocr: el("force-ocr").checked ? "true" : "false" },
+      file,
+      "file"
+    )
       .then(function (result) {
         renderResult(result);
         el("convert-status").textContent = "";

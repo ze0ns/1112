@@ -43,11 +43,17 @@ def pdf_dir(tmp_path, monkeypatch):
     return target
 
 
-async def upload(client: AsyncClient, headers: dict[str, str], content: bytes):
+async def upload(
+    client: AsyncClient,
+    headers: dict[str, str],
+    content: bytes,
+    **form: str,
+):
     return await client.post(
         "/api/workspace/tools/pdf/convert",
         headers=headers,
         files={"file": ("документ.pdf", content, "application/pdf")},
+        data=form,
     )
 
 
@@ -95,6 +101,28 @@ class TestConvert:
         response = await upload(api_client, engineer_headers, b"not a pdf at all")
 
         assert response.status_code == 415
+
+    async def test_force_ocr_flag_recognises_text_pdf(
+        self, api_client: AsyncClient, engineer_headers, pdf_dir, monkeypatch
+    ) -> None:
+        calls: list[int] = []
+
+        def fake_ocr(path, index):
+            calls.append(index)
+            return "Текст, распознанный принудительно. " * 3
+
+        monkeypatch.setattr(pdf_module, "ocr_available", lambda: True)
+        monkeypatch.setattr(pdf_module, "_ocr_page", fake_ocr)
+
+        response = await upload(
+            api_client, engineer_headers, make_text_pdf(), force_ocr="true"
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["ocr_used"] is True
+        assert body["kind"] == "scanned"
+        assert calls == [0]
 
     async def test_foreign_result_is_hidden(
         self, api_client: AsyncClient, engineer_headers, admin_headers, user_factory, pdf_dir
@@ -242,6 +270,7 @@ class TestPages:
         assert "/assets/pdf-tools.js" in page.text
         for element_id in (
             "pdf-file",
+            "force-ocr",
             "convert-form",
             "result",
             "download-docx",
@@ -270,4 +299,5 @@ class TestPages:
         assert '"/workspace/tools/pdf/convert"' in script
         assert "postMultipart" in script
         assert "downloadBlob" in script
+        assert "force_ocr" in script
         assert "innerHTML" not in script

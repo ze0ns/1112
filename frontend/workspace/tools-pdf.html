@@ -50,6 +50,17 @@
         <input id="pdf-file" type="file" accept="application/pdf,.pdf"
                class="mt-1 block w-full text-sm rounded border border-slate-300 bg-white px-3 py-2" />
       </label>
+      <label class="flex items-start gap-2 text-sm rounded border border-slate-200 bg-slate-50 p-3">
+        <input id="force-ocr" type="checkbox" class="mt-1 rounded border-slate-300" />
+        <span>
+          <span class="text-slate-700">Распознать заново (OCR)</span>
+          <span class="block text-xs text-slate-500">
+            Включите, если текст в PDF выглядит «кракозябрами»: сервис проигнорирует
+            текстовый слой и распознает страницы как изображения. Обычно не нужно —
+            повреждённый слой определяется автоматически.
+          </span>
+        </span>
+      </label>
       <div class="flex flex-wrap items-center gap-3">
         <button id="convert-submit" type="submit"
                 class="px-4 py-2 rounded bg-blue-700 text-white text-sm hover:bg-blue-800 disabled:opacity-50">
@@ -88,6 +99,9 @@
     <p><strong>Обычный PDF</strong> (текстовый слой) — текст извлекается напрямую, без распознавания.</p>
     <p><strong>PDF из сканов/картинок</strong> — страницы отрисовываются и распознаются OCR
       (tesseract, русский и английский). Это медленнее: несколько секунд на страницу.</p>
+    <p><strong>Повреждённый текстовый слой</strong> — если вместо букв в слое цифры и
+      латиница («11знповле11ш1»), сервис определяет это автоматически и распознаёт
+      страницу заново через OCR. Для остальных случаев есть галочка «Распознать заново».</p>
     <p><strong>Модель</strong> дополнительно структурирует текст: заголовки, абзацы, списки и таблицы.
       Адрес API, модель, ключ, системный промт и температура задаются в
       <a class="text-blue-700 hover:underline" href="/workspace/config#pdf">настройках</a>.

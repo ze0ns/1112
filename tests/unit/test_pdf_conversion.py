@@ -25,7 +25,9 @@ from app.services.pdf_conversion import (
     build_xlsx,
     detect_kind,
     extract_pdf,
+    looks_like_broken_text_layer,
     parse_document_json,
+    text_layer_metrics,
 )
 from tests.pdf_fixtures import make_blank_pdf, make_text_pdf
 
@@ -83,6 +85,106 @@ class TestClassification:
 
         with pytest.raises(Exception, match="повреждён|PDF"):
             extract_pdf(source)
+
+
+BROKEN_LAYER = (
+    "Приложение к письму ООО 11 Некст Трейд11 №485 для ООО 1 1 ПетроГазСтрой11 "
+    "На11ме11ова1111е МТР в за11росе Фла11с11 DN 25 Class 2500 RTJ R 18 "
+    "приварной встык WN к трубе 33,4х6,35 по ASME В 16.5-2020, ст.ЗОХМА. "
+    "Рабочая сре;щ: нефть, газ. ОПЫТIIО-Промы111лен11ые 11СГIЫТ31/ИЯ. "
+    "Шпилька М24х165 ASTM Л320-L 7М с двуш усиленными гайкам11 ASTM А 194 "
+    "кнасс 2/-IM 36 (рез1,ба по 1SO/R-261). KoJI-вo п/11 IIДC, руб."
+)
+
+CLEAN_LAYER = (
+    "Приложение к письму ООО «Некст Трейд» №485 от 18.11.2026 для ООО "
+    "«ПетроГазСтрой». Цена за единицу без НДС, руб. Срок поставки 11 дней. "
+    "Наименование МТР в запросе, единица измерения, количество. Фланец DN 25 "
+    "Class 2500 RTJ R 18 приварной встык WN к трубе 33,4х6,35 по ASME B "
+    "16.5-2020, сталь 30ХМА. Рабочая среда: нефть, газ, вода."
+)
+
+MOJIBAKE_LAYER = (
+    "Ïðèëîæåíèå ê ïèñüìó ÎÎÎ Íåêñò Òðåéä ¹485 îò 18.11.2026 äëÿ ÎÎÎ "
+    "ÏåòðîÃàçÑòðîé. Öåíà çà åäèíèöó áåç ÍÄÑ, ðóá. Ôëàíåö DN 25 Class 2500."
+)
+
+
+class TestBrokenTextLayer:
+    """PDF с неверной ToUnicode-таблицей: текст есть, но это «кракозябры»."""
+
+    def test_broken_layer_is_detected(self) -> None:
+        assert looks_like_broken_text_layer(BROKEN_LAYER)
+
+    def test_broken_layer_metrics(self) -> None:
+        metrics = text_layer_metrics(BROKEN_LAYER)
+
+        assert metrics["mixed_no_digit"] > 0.02
+        assert metrics["cyr_any"] > 0.10
+        assert metrics["tokens"] >= 20
+
+    def test_clean_technical_text_is_not_flagged(self) -> None:
+        assert not looks_like_broken_text_layer(CLEAN_LAYER)
+
+    def test_mojibake_is_detected(self) -> None:
+        assert looks_like_broken_text_layer(MOJIBAKE_LAYER)
+
+    def test_short_page_is_not_flagged(self) -> None:
+        assert not looks_like_broken_text_layer("На11ме11ова1111е")
+
+    def test_broken_page_is_recognised_again(self, tmp_path, monkeypatch) -> None:
+        source = tmp_path / "broken.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+        monkeypatch.setattr(pdf_module, "looks_like_broken_text_layer", lambda text: True)
+        monkeypatch.setattr(pdf_module, "ocr_available", lambda: True)
+        monkeypatch.setattr(
+            pdf_module,
+            "_ocr_page",
+            lambda path, index: "Распознанный текст страницы после OCR. " * 3,
+        )
+
+        extracted = extract_pdf(source)
+
+        assert extracted.ocr_used
+        assert extracted.kind == "scanned"
+        assert extracted.text_pages == 0
+        assert extracted.image_pages == 1
+        assert "Распознанный текст" in extracted.page_texts[0]
+        assert any("повреждён" in warning for warning in extracted.warnings)
+
+    def test_force_ocr_ignores_clean_layer(self, tmp_path, monkeypatch) -> None:
+        source = tmp_path / "clean.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+        calls: list[int] = []
+
+        def fake_ocr(path, index):
+            calls.append(index)
+            return "Текст, распознанный принудительно. " * 3
+
+        monkeypatch.setattr(pdf_module, "ocr_available", lambda: True)
+        monkeypatch.setattr(pdf_module, "_ocr_page", fake_ocr)
+
+        extracted = extract_pdf(source, force_ocr=True)
+
+        assert calls == [0]
+        assert extracted.ocr_used
+        assert extracted.kind == "scanned"
+        assert "принудительное ocr" in " ".join(extracted.warnings).lower()
+
+    def test_clean_layer_is_not_ocrd(self, tmp_path, monkeypatch) -> None:
+        source = tmp_path / "clean.pdf"
+        source.write_bytes(make_text_pdf("Hello PDF world. This page has a text layer."))
+
+        def fail_ocr(path, index):
+            raise AssertionError("OCR не должен вызываться для чистого слоя")
+
+        monkeypatch.setattr(pdf_module, "_ocr_page", fail_ocr)
+
+        extracted = extract_pdf(source)
+
+        assert not extracted.ocr_used
+        assert extracted.kind == "text"
+        assert "Hello PDF world" in extracted.page_texts[0]
 
 
 class TestDocumentJson:

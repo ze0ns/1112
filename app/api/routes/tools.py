@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse
 
 from app.api.deps import PdfConversionDep, StaffDep
@@ -38,6 +38,10 @@ async def convert_pdf(
     principal: StaffDep,
     service: PdfConversionDep,
     file: Annotated[UploadFile, File(description="PDF-файл (текстовый или сканы)")],
+    force_ocr: Annotated[
+        bool,
+        Form(description="Распознать все страницы заново, игнорируя текстовый слой"),
+    ] = False,
 ) -> PdfConversionResult:
     content = await file.read()
     if not content:
@@ -63,6 +67,7 @@ async def convert_pdf(
             source=source,
             filename=filename,
             principal=principal,
+            force_ocr=force_ocr,
         )
     finally:
         source.unlink(missing_ok=True)
