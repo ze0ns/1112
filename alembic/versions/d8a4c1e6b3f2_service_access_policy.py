@@ -27,8 +27,8 @@ ACCESS_MODE = sa.Enum("all", "selected", name="service_access_mode")
 
 
 def upgrade() -> None:
-    ACCESS_MODE.create(op.get_bind(), checkfirst=True)
-
+    # Тип enum создаётся вместе с таблицей (как в initial schema): явный
+    # ACCESS_MODE.create() дал бы второй CREATE TYPE и «type already exists».
     op.create_table(
         "service_access_configuration",
         sa.Column("id", sa.SmallInteger(), autoincrement=False, nullable=False),
@@ -77,4 +77,5 @@ def downgrade() -> None:
     op.drop_index("ix_employees_service_access", table_name="employees")
     op.drop_column("employees", "service_access")
     op.drop_table("service_access_configuration")
-    ACCESS_MODE.drop(op.get_bind(), checkfirst=True)
+    # Native enum переживает DROP TABLE — убираем явно, как в initial schema.
+    op.execute("DROP TYPE IF EXISTS service_access_mode")
