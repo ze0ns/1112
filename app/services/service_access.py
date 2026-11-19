@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import Forbidden, NotFound
 from app.core.logging import get_logger
+from app.core.security import Principal
 from app.infrastructure.db.models import Employee
 from app.infrastructure.db.models.enums import ServiceAccessMode
 from app.infrastructure.repositories.configs import ConfigRepository
@@ -37,6 +38,12 @@ logger = get_logger(__name__)
 NO_ACCESS_MESSAGE = (
     "Доступ к сервису не предоставлен. Обратитесь в ИТ-отдел: вход открывается "
     "администратором по списку сотрудников"
+)
+
+#: Конвертер «PDF → Word/Excel» — право отдельное, см. :func:`may_use_pdf_tools`.
+PDF_TOOLS_MESSAGE = (
+    "Конвертер «PDF → Word/Excel» выдают отдельно: запросите доступ к сервису "
+    "у ИТ-отдела"
 )
 
 
@@ -139,3 +146,35 @@ async def ensure_employee_access(configs: ConfigRepository, employee: Employee) 
         employee.is_active,
     )
     raise Forbidden(NO_ACCESS_MESSAGE)
+
+
+async def may_use_pdf_tools(session: AsyncSession, principal: Principal) -> bool:
+    """Можно ли пользоваться конвертером «PDF → Word/Excel».
+
+    Инструмент платный (OCR + запрос к модели) и потому открыт не всем:
+    учётной записи ИТ-отдела — всегда, заявителю — только когда в справочнике
+    ему выдано личное разрешение ``employees.service_access``. Режим доступа
+    (``all``/``selected``) здесь не участвует: он про вход в сервис целиком,
+    а право на инструмент выдаётся адресно.
+
+    Функция тихая: её зовёт и ``GET /api/auth/me`` на каждой загрузке страницы.
+    Отказ с журналом отдаёт :func:`ensure_pdf_tools`.
+    """
+    if principal.kind == "user":
+        return True
+
+    employee = await session.get(Employee, principal.id)
+    return bool(employee and employee.is_active and employee.service_access)
+
+
+async def ensure_pdf_tools(session: AsyncSession, principal: Principal) -> None:
+    """То же право, но с причиной в журнале: видно, кому отказали и почему."""
+    if await may_use_pdf_tools(session, principal):
+        return
+    logger.info(
+        "pdf tool denied: principal=%s kind=%s role=%s",
+        principal.id,
+        principal.kind,
+        principal.role,
+    )
+    raise Forbidden(PDF_TOOLS_MESSAGE)

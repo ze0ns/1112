@@ -51,6 +51,7 @@ from app.services.phonebook_orgs import OrganizationAdminService
 from app.services.service_access import (
     ServiceAccessService,
     ensure_employee_access,
+    ensure_pdf_tools,
 )
 from app.services.settings import SettingsService
 from app.services.tickets.creation import TicketCreationService
@@ -117,6 +118,24 @@ async def require_staff(principal: PrincipalDep) -> Principal:
     return principal
 
 
+async def require_pdf_tool(
+    principal: PrincipalDep, session: SessionDep
+) -> Principal:
+    """Конвертер «PDF → Word/Excel»: ИТ-отдел и сотрудники с доступом к сервису.
+
+    Инструмент обращается к модели, поэтому он не открывается всем подряд:
+    заявитель попадает сюда только если в справочнике ему выдано личное
+    разрешение (``employees.service_access``). Режим доступа (``all``/
+    ``selected``) на это не влияет — право выдаётся адресно.
+
+    Карточка перечитывается из базы, как и в ``get_current_principal``: отзыв
+    доступа применяется к уже выданному токену, а не после его истечения.
+    То же значение отдаёт ``GET /api/auth/me`` — кнопка и права не разъезжаются.
+    """
+    await ensure_pdf_tools(session, principal)
+    return principal
+
+
 async def require_admin(principal: Annotated[Principal, Depends(require_staff)]) -> Principal:
     """Только локальный администратор."""
     if not principal.is_admin:
@@ -126,6 +145,7 @@ async def require_admin(principal: Annotated[Principal, Depends(require_staff)])
 
 EmployeeDep = Annotated[Principal, Depends(require_employee)]
 StaffDep = Annotated[Principal, Depends(require_staff)]
+PdfToolDep = Annotated[Principal, Depends(require_pdf_tool)]
 AdminDep = Annotated[Principal, Depends(require_admin)]
 
 # -- провайдеры сервисов ---------------------------------------------------

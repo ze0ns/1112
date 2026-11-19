@@ -21,10 +21,34 @@ var Api = (function () {
    * data-token-key="helpdesk_staff_token" на <body> рабочего места.
    * Один origin и общий localStorage иначе переносили бы доменный токен
    * заявителя в сессию ИТ-отдела (и наоборот).
+   *
+   * Страница общего инструмента (PDF → Word/Excel) принимает обе сессии: для
+   * неё объявляется и data-token-fallback. Чужой токен подхватывается только
+   * когда своего нет, порядок фиксирован — своя всегда приоритетнее.
    */
-  function tokenKey() {
+  function tokenKeys() {
     var body = window.document.body;
-    return (body && body.getAttribute("data-token-key")) || DEFAULT_TOKEN_KEY;
+    var primary = (body && body.getAttribute("data-token-key")) || DEFAULT_TOKEN_KEY;
+    var fallback = body && body.getAttribute("data-token-fallback");
+    return fallback ? [primary, fallback] : [primary];
+  }
+
+  function storedItem(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function activeTokenKey() {
+    var keys = tokenKeys();
+    for (var i = 0; i < keys.length; i += 1) {
+      if (storedItem(keys[i])) {
+        return keys[i];
+      }
+    }
+    return keys[0];
   }
 
   var MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -51,19 +75,15 @@ var Api = (function () {
   ApiError.prototype.constructor = ApiError;
 
   function getToken() {
-    try {
-      return window.localStorage.getItem(tokenKey());
-    } catch (e) {
-      return null;
-    }
+    return storedItem(activeTokenKey());
   }
 
   function setToken(token) {
     try {
       if (token) {
-        window.localStorage.setItem(tokenKey(), token);
+        window.localStorage.setItem(activeTokenKey(), token);
       } else {
-        window.localStorage.removeItem(tokenKey());
+        window.localStorage.removeItem(activeTokenKey());
       }
     } catch (e) {
       /* приватный режим: работаем без сохранения сессии */
@@ -289,7 +309,7 @@ var Api = (function () {
 
   return {
     TOKEN_KEY: DEFAULT_TOKEN_KEY,
-    tokenKey: tokenKey,
+    tokenKeys: tokenKeys,
     MAX_UPLOAD_BYTES: MAX_UPLOAD_BYTES,
     ALLOWED_MIME: ALLOWED_MIME,
     ApiError: ApiError,

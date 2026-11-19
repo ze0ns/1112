@@ -190,6 +190,7 @@ class TestLocalLogin:
             "kind": "user",
             "role": "admin",
             "name": user.full_name,
+            "can_convert_pdf": True,
         }
 
     async def test_empty_password_is_a_form_error(self, client: AsyncClient, user_factory) -> None:
@@ -266,6 +267,7 @@ class TestMe:
             "kind": "employee",
             "role": "employee",
             "name": "Smith Ann",
+            "can_convert_pdf": False,
         }
 
 

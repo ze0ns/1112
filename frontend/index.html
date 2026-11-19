@@ -18,6 +18,10 @@
     <p class="text-sm text-slate-300">Заявки в ИТ-отдел</p>
     <div class="ml-auto flex items-center gap-3 text-sm">
       <span id="who" class="text-slate-200"></span>
+      <!-- Появляется, только если сотруднику выдан доступ к сервису
+           (тот же признак проверяет сервер на запросах конвертера). -->
+      <a id="pdf-link" href="/workspace/tools/pdf"
+         class="hidden px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">PDF → Word/Excel</a>
       <a href="/phonebook" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Справочник</a>
       <button id="refresh" type="button"
               class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Обновить</button>

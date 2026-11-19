@@ -96,6 +96,8 @@ async def test_complete_helpdesk_scenario(
         "kind": "employee",
         "role": "employee",
         "name": "Петров Пётр",
+        # Конвертер PDF выдаётся адресно — по умолчанию его нет.
+        "can_convert_pdf": False,
     }
 
     # 2. Создание заявки с вложением: файл сохраняется, аудит пишется сразу.

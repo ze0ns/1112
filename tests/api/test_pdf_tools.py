@@ -83,12 +83,76 @@ class TestConvert:
         assert xlsx.headers["content-type"].startswith(XLSX_MEDIA)
         assert xlsx.content[:2] == b"PK"
 
-    async def test_applicant_is_forbidden(
+    async def test_applicant_without_access_is_forbidden(
         self, api_client: AsyncClient, applicant_headers, pdf_dir
     ) -> None:
+        """Заявитель без доступа к сервису в конвертер не попадает."""
         response = await upload(api_client, applicant_headers, make_text_pdf())
 
         assert response.status_code == 403
+        assert "доступ" in response.json()["detail"]
+
+    async def test_employee_with_service_access_converts_and_downloads(
+        self, api_client: AsyncClient, employee_factory, pdf_dir
+    ) -> None:
+        """«Выдан доступ» в справочнике = кнопка и работающий конвертер.
+
+        Право выдаётся адресно: режим доступа (all/selected) на инструмент не
+        влияет, иначе платный OCR+LLM открывался бы всему каталогу.
+        """
+        employee = await employee_factory(username="granted-applicant", service_access=True)
+        headers = auth(create_access_token(principal_for_employee(employee)))
+
+        response = await upload(api_client, headers, make_text_pdf())
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["pages"] == 1
+
+        job_id = body["job_id"]
+        for fmt in ("docx", "xlsx"):
+            download = await api_client.get(
+                f"/api/workspace/tools/pdf/{job_id}/download/{fmt}", headers=headers
+            )
+            assert download.status_code == 200, fmt
+            assert download.content[:2] == b"PK"
+
+    async def test_revoked_access_stops_an_existing_token(
+        self, api_client: AsyncClient, employee_factory, pdf_dir, session
+    ) -> None:
+        """Отзыв применяется к выданной сессии, а не после истечения токена."""
+        employee = await employee_factory(username="revoked-applicant", service_access=True)
+        headers = auth(create_access_token(principal_for_employee(employee)))
+
+        assert (await upload(api_client, headers, make_text_pdf())).status_code == 200
+
+        employee.service_access = False
+        await session.flush()
+
+        denied = await upload(api_client, headers, make_text_pdf())
+        assert denied.status_code == 403
+
+    async def test_employee_sees_the_right_flag_in_me(
+        self, api_client: AsyncClient, employee_factory, engineer
+    ) -> None:
+        """Кнопка и права берутся из одного ответа: /auth/me честно отвечает «можно»."""
+        granted = await employee_factory(username="sees-link", service_access=True)
+        hidden = await employee_factory(username="no-link")
+
+        yes = await api_client.get(
+            "/api/auth/me", headers=auth(create_access_token(principal_for_employee(granted)))
+        )
+        no = await api_client.get(
+            "/api/auth/me", headers=auth(create_access_token(principal_for_employee(hidden)))
+        )
+        staff = await api_client.get(
+            "/api/auth/me", headers=auth(create_access_token(principal_for_user(engineer)))
+        )
+
+        assert yes.json()["can_convert_pdf"] is True
+        assert no.json()["can_convert_pdf"] is False
+        # ИТ-отделу инструмент открыт всегда.
+        assert staff.json()["can_convert_pdf"] is True
 
     async def test_anonymous_is_401(self, api_client: AsyncClient, pdf_dir) -> None:
         response = await upload(api_client, {}, make_text_pdf())
@@ -301,3 +365,47 @@ class TestPages:
         assert "downloadBlob" in script
         assert "force_ocr" in script
         assert "innerHTML" not in script
+
+    async def test_page_accepts_both_sessions(self) -> None:
+        """Страница общая: сессия ИТ-отдела своя, заявителя — запасная."""
+        html = (Path("frontend") / "workspace" / "tools-pdf.html").read_text(encoding="utf-8")
+
+        assert 'data-token-key="helpdesk_staff_token"' in html
+        assert 'data-token-fallback="helpdesk_token"' in html
+        for element_id in ("link-pool", "link-portal", "link-phonebook"):
+            assert f'id="{element_id}"' in html, element_id
+
+    async def test_page_access_follows_the_server_right(self) -> None:
+        """Показываем панель по ``can_convert_pdf`` — тому же признаку, что и гард."""
+        script = (Path("frontend") / "assets" / "pdf-tools.js").read_text(encoding="utf-8")
+
+        assert "function requireAccess()" in script
+        assert "me.can_convert_pdf" in script
+        assert "function applyContour(me)" in script
+        # Чужой (заявителя) токен при отказе не стирается: сессия ему нужна.
+        access = script.split("function requireAccess()", 1)[1].split("function applyContour", 1)[0]
+        assert "Api.clearToken()" not in access
+
+
+class TestApplicantEntryPoint:
+    """Заявитель с доступом видит ссылку на конвертер в своём портале."""
+
+    async def test_portal_header_has_a_hidden_tools_link(self) -> None:
+        html = (Path("frontend") / "index.html").read_text(encoding="utf-8")
+
+        assert 'id="pdf-link"' in html
+        assert 'href="/workspace/tools/pdf"' in html
+        assert "hidden" in html.split('id="pdf-link"', 1)[1][:80]
+
+    async def test_link_is_shown_by_the_server_flag(self) -> None:
+        script = (Path("frontend") / "assets" / "user.js").read_text(encoding="utf-8")
+
+        assert 'el("pdf-link")' in script
+        assert "session.me.can_convert_pdf" in script
+
+    async def test_api_supports_the_token_fallback(self) -> None:
+        script = (Path("frontend") / "assets" / "api.js").read_text(encoding="utf-8")
+
+        assert "data-token-fallback" in script
+        assert "function activeTokenKey()" in script
+        assert "return storedItem(activeTokenKey());" in script

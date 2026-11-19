@@ -1,6 +1,9 @@
-"""Инструменты рабочего места ИТ-отдела: конвертер PDF -> Word/Excel.
+"""Инструменты сервиса: конвертер PDF -> Word/Excel.
 
-Доступ — ``require_staff``: заявитель не должен загружать документы в сервис.
+Доступ — ``require_pdf_tool``: учётная запись ИТ-отдела либо сотрудник, которому
+выдан доступ к сервису (``employees.service_access``). Инструмент платный (OCR +
+запрос к модели), поэтому открыт адресно, а не всем заявителям.
+
 Конвертация синхронная (OCR + запрос к модели), поэтому лимиты страниц и
 размера проверяются до запуска конвейера.
 """
@@ -15,7 +18,7 @@ from uuid import UUID
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse
 
-from app.api.deps import PdfConversionDep, StaffDep
+from app.api.deps import PdfConversionDep, PdfToolDep
 from app.core.config import settings
 from app.core.exceptions import FileTooLarge, InvalidFileType
 from app.schemas import PdfConversionResult
@@ -35,7 +38,7 @@ DOWNLOAD_MEDIA: dict[str, str] = {
     summary="Преобразовать PDF в Word и Excel",
 )
 async def convert_pdf(
-    principal: StaffDep,
+    principal: PdfToolDep,
     service: PdfConversionDep,
     file: Annotated[UploadFile, File(description="PDF-файл (текстовый или сканы)")],
     force_ocr: Annotated[
@@ -81,7 +84,7 @@ async def convert_pdf(
 async def download_result(
     job_id: UUID,
     fmt: Literal["docx", "xlsx"],
-    principal: StaffDep,
+    principal: PdfToolDep,
     service: PdfConversionDep,
 ) -> FileResponse:
     path = service.job_file(job_id, fmt, principal)

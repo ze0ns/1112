@@ -664,6 +664,15 @@ var HelpdeskUser = (function () {
     var staff = Boolean(session.me && session.me.kind === "user");
     el("gate").classList.toggle("hidden", session.status === "authenticated" && isApplicant);
     el("to-workspace").classList.toggle("hidden", !staff);
+    // Конвертер «PDF → Word/Excel» виден ровно тем, кому его разрешает сервер
+    // (то же поле отдаёт и гард маршрутов) — кнопка не обещает лишнего.
+    var pdfLink = el("pdf-link");
+    if (pdfLink) {
+      pdfLink.classList.toggle(
+        "hidden",
+        !(isApplicant && session.me.can_convert_pdf)
+      );
+    }
     var devForm = el("gate-dev-form");
     if (devForm) {
       devForm.classList.toggle("hidden", !session.devLogin);

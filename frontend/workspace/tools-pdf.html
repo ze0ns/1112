@@ -7,7 +7,8 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="icon" href="data:,">
 </head>
-<body class="min-h-screen bg-slate-100 text-slate-900" data-workspace-page="pdf-tools" data-token-key="helpdesk_staff_token">
+<body class="min-h-screen bg-slate-100 text-slate-900" data-workspace-page="pdf-tools"
+      data-token-key="helpdesk_staff_token" data-token-fallback="helpdesk_token">
 <header class="bg-slate-900 text-slate-50">
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-lg font-semibold">Helpdesk</h1>
@@ -15,8 +16,9 @@
     <div class="ml-auto flex items-center gap-3 text-sm">
       <span id="who" class="text-slate-200"></span>
       <span id="role" class="text-xs px-2 py-0.5 rounded-full bg-slate-700"></span>
-      <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace">К заявкам</a>
-      <a class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/phonebook">Справочник</a>
+      <a id="link-pool" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace">К заявкам</a>
+      <a id="link-portal" class="hidden px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/">К моим заявкам</a>
+      <a id="link-phonebook" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/phonebook">Справочник</a>
       <a id="admin-link" class="hidden px-3 py-1 rounded bg-slate-700 hover:bg-slate-600" href="/workspace/config">Настройки</a>
       <button id="logout" type="button" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Выйти</button>
     </div>
@@ -25,10 +27,12 @@
 
 <main class="max-w-4xl mx-auto px-4 py-6 space-y-5">
   <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
-    <h2 class="font-semibold text-amber-900">Нужен локальный вход ИТ-отдела</h2>
+    <h2 class="font-semibold text-amber-900">Нужна сессия сервиса</h2>
     <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
-    <a class="inline-block mt-3 px-3 py-1.5 rounded bg-amber-700 text-white"
+    <a id="gate-staff-login" class="mt-3 inline-block px-3 py-1.5 rounded bg-amber-700 text-white"
        href="/workspace/login">Войти как инженер</a>
+    <a id="gate-portal" class="mt-3 inline-block px-3 py-1.5 rounded bg-slate-700 text-white"
+       href="/">Войти через домен (страница заявок)</a>
   </div>
 
   <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>

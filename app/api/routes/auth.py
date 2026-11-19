@@ -16,11 +16,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.api.deps import AuthServiceDep, PrincipalDep
+from app.api.deps import AuthServiceDep, PrincipalDep, SessionDep
 from app.core.config import settings
 from app.core.exceptions import Forbidden, Unauthorized
 from app.schemas import MeResponse, TokenResponse
 from app.services.auth import principal_for_employee, principal_for_user
+from app.services.service_access import may_use_pdf_tools
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -117,5 +118,18 @@ async def sso(
 
 
 @router.get("/me", response_model=MeResponse, summary="Текущая личность и роль")
-async def me(principal: PrincipalDep) -> MeResponse:
-    return MeResponse.model_validate(principal)
+async def me(principal: PrincipalDep, session: SessionDep) -> MeResponse:
+
+    """Личность плюс права, на которые опирается интерфейс.
+
+    ``can_convert_pdf`` считается тем же кодом, что и HTTP-гард маршрутов
+    конвертера, поэтому кнопка не появляется там, где запрос всё равно
+    получил бы ``403``.
+    """
+    return MeResponse(
+        id=principal.id,
+        kind=principal.kind,
+        role=principal.role,
+        name=principal.name,
+        can_convert_pdf=await may_use_pdf_tools(session, principal),
+    )
