@@ -250,12 +250,18 @@ def get_ticket_creation(session: SessionDep, storage: LocalFileStorageDep) -> Ti
     )
 
 
-def get_ticket_messaging(session: SessionDep) -> TicketMessageService:
+def get_ticket_messaging(
+    session: SessionDep, storage: LocalFileStorageDep
+) -> TicketMessageService:
+    """Хранилище приходит зависимостью: переопределение в тестах действует
+    и на вложения сообщений, а не только на создание заявки."""
     return TicketMessageService(
         session,
         TicketRepository(session),
         MessageRepository(session),
         LogRepository(session),
+        AttachmentRepository(session),
+        storage,
     )
 
 

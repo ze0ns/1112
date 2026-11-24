@@ -392,9 +392,10 @@ class TestWorkspacePages:
         assert 'params.get("new") !== "1"' in script
         assert '"/workspace/initiators?employee_id="' in script
         assert 'params.delete("initiator")' in script
-        # Выбор должен пережить первичную загрузку списка сотрудников.
+        # Выбор должен пережить первичную загрузку справочников формы.
         boot = script.split("requireStaff().then", 1)[1]
-        assert "Promise.all([loadCreateCategories(), searchInitiators(\"\")])" in boot
+        assert "Promise.all([" in boot
+        assert "loadCreateCategories()" in boot and 'searchInitiators("")' in boot
         assert "applyNewTicketRequest" in boot
         assert 'el("create-subject").focus()' in script
 
@@ -597,6 +598,120 @@ class TestApplicantTicketCard:
         # рабочий телефон — SIP-абонент АТС.
         assert 'person.email ? "mailto:" + person.email' in script
         assert "sipHref(person.phone)" in script
+
+
+class TestTicketFlowImprovements:
+    """Шаги 2, 4, 5, 6 плана: вложения в ответе, поиск пула, подтверждение закрытия."""
+
+    def test_reply_forms_accept_a_file_in_both_contours(self) -> None:
+        for page in (FRONTEND / "index.html", WORKSPACE / "index.html"):
+            html = page.read_text(encoding="utf-8")
+            assert 'id="reply-file"' in html, page
+            assert 'id="reply-file-clear"' in html, page
+            # Тот же whitelist и лимит, что и у вложения заявки.
+            reply = html.split('id="reply-file"', 1)[1][:300]
+            assert ".png" in reply and ".docx" in reply
+            assert "до 10 МБ" in html.split('id="reply-file"', 1)[0][-300:]
+
+    def test_reply_with_file_uses_multipart(self) -> None:
+        for script in (ASSETS / "user.js", ASSETS / "workspace.js"):
+            source = script.read_text(encoding="utf-8")
+            assert "Api.postMultipart(" in source, script
+            assert 'el("reply-file")' in source, script
+            assert "Api.validateFile(file)" in source, script
+            # Без файла остаётся прежний JSON-контракт.
+            assert "Api.postJson(" in source, script
+
+    def test_message_attachments_are_rendered_in_the_bubble(self) -> None:
+        for script in (ASSETS / "user.js", ASSETS / "workspace.js"):
+            source = script.read_text(encoding="utf-8")
+            assert "message.attachments" in source, script
+            assert "Api.formatSize(file.size_bytes)" in source, script
+
+    def test_pool_has_search_filters_and_sort(self) -> None:
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        for element_id in (
+            "pool-filters", "pool-q", "pool-category", "pool-assignee", "pool-sort", "pool-reset",
+        ):
+            assert f'id="{element_id}"' in html, element_id
+        for value in ("created_desc", "created_asc", "updated_desc"):
+            assert f'value="{value}"' in html, value
+
+    def test_pool_query_sends_the_new_parameters(self) -> None:
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        query = source.split("function query()", 1)[1].split("function writeFiltersUrl", 1)[0]
+        for param in ("q=", "category_id=", "assignee_id=", "sort="):
+            assert param in query, param
+
+    def test_pool_filters_live_in_the_url(self) -> None:
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        assert "function readFiltersUrl()" in source
+        assert "function writeFiltersUrl()" in source
+        assert "history.replaceState" in source
+        # Поиск не дёргает сервер на каждую букву.
+        assert "}, 300);" in source
+        assert 'el("pool-reset")' in source
+
+    def test_close_requires_confirmation(self) -> None:
+        html = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+
+        for element_id in (
+            "close-dialog", "close-form", "close-hours", "close-confirm",
+            "close-without-hours", "close-cancel", "close-dialog-error",
+        ):
+            assert f'id="{element_id}"' in html, element_id
+        # Кнопка «Закрыть» открывает диалог, а не шлёт запрос немедленно.
+        assert 'el("close").addEventListener("click", openCloseDialog)' in source
+        assert "function openCloseDialog()" in source
+        assert "showModal" in source
+        # Запрос уходит только из обработчиков диалога.
+        assert 'el("close-form").addEventListener("submit"' in source
+        assert 'el("close-without-hours").addEventListener("click"' in source
+
+    def test_close_hours_are_validated_before_the_request(self) -> None:
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        close = source.split("function closeTicket(withHours)", 1)[1]
+        close = close.split("function sendReply", 1)[0]
+        assert r"/^\d+(\.\d{1,2})?$/" in close
+        assert "9999.99" in close
+        assert 'el("close-dialog-error")' in close
+        # «Без учёта» не отправляет часы вовсе.
+        assert "if (withHours) {" in close
+
+    def test_create_forms_show_limits_counters_and_category_hint(self) -> None:
+        pool = (WORKSPACE / "index.html").read_text(encoding="utf-8")
+        portal = (FRONTEND / "index.html").read_text(encoding="utf-8")
+
+        create_file = pool.split('id="create-file"', 1)[1][:200]
+        assert ".png" in create_file and ".docx" in create_file
+        assert "до 10 МБ" in pool.split('id="create-file"', 1)[0][-200:]
+        for element_id in (
+            "create-subject-count", "create-description-count", "create-category-hint",
+        ):
+            assert f'id="{element_id}"' in pool, element_id
+        for element_id in ("subject-count", "description-count", "category-hint"):
+            assert f'id="{element_id}"' in portal, element_id
+
+    def test_category_description_is_shown(self) -> None:
+        for script in (ASSETS / "user.js", ASSETS / "workspace.js"):
+            source = script.read_text(encoding="utf-8")
+            assert "category.description" in source, script
+
+    def test_created_on_behalf_ticket_opens_immediately(self) -> None:
+        source = (ASSETS / "workspace.js").read_text(encoding="utf-8")
+        create = source.split("function submitCreateTicket", 1)[1]
+        create = create.split("function fetchDetail", 1)[0]
+        assert "renderDetail(ticket)" in create
+        assert "updateTicketUrl(ticket.id)" in create
+
+    def test_errors_do_not_disappear_on_a_timer(self) -> None:
+        for script in (ASSETS / "user.js", ASSETS / "workspace.js"):
+            source = script.read_text(encoding="utf-8")
+            notice = source.split("function notice(text, tone)", 1)[1]
+            notice = notice.split("var STATUS_LABELS", 1)[0]
+            assert 'tone === "error"' in notice, script
+            assert "return;" in notice, script
 
 
 class TestAdminPages:

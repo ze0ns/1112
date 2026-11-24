@@ -74,9 +74,15 @@ var HelpdeskUser = (function () {
     );
     box.classList.remove("hidden");
     window.clearTimeout(noticeTimer);
+    noticeTimer = null;
+    // Ошибка не прячется по таймеру: её нужно успеть прочитать и понять, что
+    // делать. Успех — короткое подтверждение, оно исчезает само.
+    if (text && tone === "error") {
+      return;
+    }
     noticeTimer = window.setTimeout(function () {
       box.classList.add("hidden");
-    }, text && tone === "error" ? 12000 : 6000);
+    }, 6000);
   }
 
   var STATUS_LABELS = { new: "Новая", in_progress: "В работе", closed: "Закрыта" };
@@ -302,6 +308,28 @@ var HelpdeskUser = (function () {
       bubble.appendChild(tag("p", "rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words " + (
         fromStaff ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-800"
       ), message.body));
+
+      // Файлы сообщения — здесь же, в пузыре: скриншот относится к реплике,
+      // а не к общему списку вложений заявки.
+      var files = message.attachments || [];
+      if (files.length) {
+        var attached = tag("div", "mt-1 space-y-1");
+        files.forEach(function (file) {
+          var line = tag("div", "flex items-center gap-2 text-xs");
+          var link = tag("button", "underline hover:no-underline " + (
+            fromStaff ? "text-white" : "text-blue-700"
+          ), file.filename);
+          link.type = "button";
+          link.addEventListener("click", function () {
+            downloadFile(ticket.id, file.id, file.filename);
+          });
+          line.appendChild(link);
+          line.appendChild(tag("span", fromStaff ? "text-blue-100" : "text-slate-500",
+            Api.formatSize(file.size_bytes)));
+          attached.appendChild(line);
+        });
+        bubble.appendChild(attached);
+      }
 
       // ИТ-отдел справа, заявитель слева — как в обычном чате.
       if (fromStaff) {
@@ -544,6 +572,8 @@ var HelpdeskUser = (function () {
     }, file).then(function (ticket) {
       el("create-form").reset();
       el("category").value = "";
+      syncCounters();
+      syncCategoryHint();
       state.page = 1;
       state.status = "";
       el("create-status").textContent = "Заявка №" + ticket.number + " «" + (ticket.subject || "") + "» создана";
@@ -572,6 +602,13 @@ var HelpdeskUser = (function () {
       notice("Введите текст сообщения", "error");
       return Promise.resolve(null);
     }
+    var fileInput = el("reply-file");
+    var file = (fileInput && fileInput.files[0]) || null;
+    var fileProblem = Api.validateFile(file);
+    if (fileProblem) {
+      notice(fileProblem, "error");
+      return Promise.resolve(null);
+    }
 
     var button = el("reply-submit");
     state.busy = true;
@@ -579,10 +616,20 @@ var HelpdeskUser = (function () {
     el("reply-hint").textContent = "Отправляем…";
     show(el("reply-hint"), true);
 
-    return Api.postJson("/tickets/" + encodeURIComponent(state.selected) + "/messages", { body: body })
+    // С файлом — multipart, без файла — прежний JSON: контракт сервера оба принимает.
+    var request = file
+      ? Api.postMultipart(
+          "/tickets/" + encodeURIComponent(state.selected) + "/messages",
+          { body: body },
+          file
+        )
+      : Api.postJson("/tickets/" + encodeURIComponent(state.selected) + "/messages", { body: body });
+
+    return request
       .then(function () {
         state.busy = false;
         el("reply-body").value = "";
+        clearReplyFile();
         notice("Сообщение отправлено", null);
         return refreshSelected().then(function () {
           return loadTickets();
@@ -644,6 +691,7 @@ var HelpdeskUser = (function () {
       select.value = previous && categories.some(function (c) { return c.id === previous; })
         ? previous
         : "";
+      syncCategoryHint();
       if (!categories.length) {
         notice("Категории ещё не заведены — обратитесь в ИТ-отдел.", "error");
       }
@@ -656,6 +704,60 @@ var HelpdeskUser = (function () {
     var file = el("file").files[0] || null;
     var error = Api.validateFile(file);
     el("file-error").textContent = error || "";
+    syncCounters();
+  }
+
+  /* -- файл к сообщению --------------------------------------------------- */
+  function clearReplyFile() {
+    var input = el("reply-file");
+    if (input) {
+      input.value = "";
+    }
+    show(el("reply-file-info"), false);
+    el("reply-file-name").textContent = "";
+  }
+
+  function onReplyFileChange() {
+    var input = el("reply-file");
+    var file = (input && input.files[0]) || null;
+    if (!file) {
+      clearReplyFile();
+      return;
+    }
+    var problem = Api.validateFile(file);
+    if (problem) {
+      notice(problem, "error");
+      clearReplyFile();
+      return;
+    }
+    el("reply-file-name").textContent = file.name + " · " + Api.formatSize(file.size);
+    show(el("reply-file-info"), true);
+  }
+
+  /* -- счётчики и подсказка категории ------------------------------------- */
+  function syncCounters() {
+    var subject = el("subject");
+    var description = el("description");
+    if (subject) {
+      el("subject-count").textContent = subject.value.length + " / 200";
+    }
+    if (description) {
+      el("description-count").textContent = description.value.length + " / 10000";
+    }
+  }
+
+  function syncCategoryHint() {
+    var hint = el("category-hint");
+    if (!hint) {
+      return;
+    }
+    var id = el("category").value;
+    var category = (state.categories || []).filter(function (item) {
+      return item.id === id;
+    })[0];
+    var text = category && category.description ? category.description : "";
+    hint.textContent = text;
+    show(hint, Boolean(text));
   }
 
   function applySession(session) {
@@ -696,6 +798,12 @@ var HelpdeskUser = (function () {
     el("reply-form").addEventListener("submit", submitReply);
     el("reload").addEventListener("click", reloadTicket);
     el("file").addEventListener("change", onFileChange);
+    el("subject").addEventListener("input", syncCounters);
+    el("description").addEventListener("input", syncCounters);
+    el("category").addEventListener("change", syncCategoryHint);
+    el("reply-file").addEventListener("change", onReplyFileChange);
+    el("reply-file-clear").addEventListener("click", clearReplyFile);
+    syncCounters();
 
     Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (button) {
       button.addEventListener("click", function () {

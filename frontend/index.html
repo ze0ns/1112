@@ -77,12 +77,15 @@
           <input id="subject" name="subject" required minlength="3" maxlength="200"
                  class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border"
                  placeholder="Например: не печатает принтер на 3 этаже">
+          <span id="subject-count" class="block text-xs text-slate-400 mt-0.5 text-right"></span>
         </label>
 
         <label class="block text-sm">
           <span class="text-slate-600">Категория</span>
           <select id="category" name="category_id" required
                   class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border bg-white"></select>
+          <!-- Описание категории заполняет администратор: оно объясняет, куда писать. -->
+          <span id="category-hint" class="hidden block text-xs text-slate-500 mt-0.5"></span>
         </label>
 
         <label class="block text-sm">
@@ -90,6 +93,7 @@
           <textarea id="description" name="description" required rows="4" maxlength="10000"
                     class="mt-1 w-full rounded border-slate-300 px-2 py-1.5 border"
                     placeholder="Что произошло, когда повторяется, что уже пробовали"></textarea>
+          <span id="description-count" class="block text-xs text-slate-400 mt-0.5 text-right"></span>
         </label>
 
         <label class="block text-sm">
@@ -188,6 +192,17 @@
                         class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
                         placeholder="Что изменилось или нужно добавить"></textarea>
             </label>
+            <!-- Файл к сообщению: скриншот ошибки больше не требует новой заявки. -->
+            <label class="block text-sm">
+              <span class="text-slate-600">Файл к сообщению (необязательно, до 10 МБ)</span>
+              <input id="reply-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.docx"
+                     class="mt-1 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5">
+            </label>
+            <p id="reply-file-info" class="hidden text-xs text-slate-600">
+              <span id="reply-file-name"></span>
+              <button id="reply-file-clear" type="button"
+                      class="ml-2 px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-50">Убрать</button>
+            </p>
             <p id="reply-hint" class="text-xs text-slate-500"></p>
             <div class="flex flex-wrap items-center gap-2">
               <button id="reply-submit" type="submit"

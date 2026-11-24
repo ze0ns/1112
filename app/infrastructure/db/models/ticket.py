@@ -92,6 +92,13 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         lazy="raise",
         cascade="all, delete-orphan",
         passive_deletes=True,
+        # Только файлы самой заявки: вложения сообщений живут в переписке и
+        # показываются в пузыре реплики, а не дублируются в общем списке.
+        primaryjoin=(
+            "and_(Ticket.id == TicketAttachment.ticket_id,"
+            " TicketAttachment.message_id.is_(None))"
+        ),
+        foreign_keys="TicketAttachment.ticket_id",
     )
     logs: Mapped[list[TicketLog]] = relationship(
         back_populates="ticket",

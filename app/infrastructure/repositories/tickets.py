@@ -12,12 +12,17 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.pagination import PageParams
-from app.infrastructure.db.models import Ticket, TicketMessage, TicketStatus
+from app.infrastructure.db.models import Employee, Ticket, TicketMessage, TicketStatus
+from app.infrastructure.repositories.search import (
+    ILIKE_ESCAPE,
+    layout_shift,
+    like_pattern,
+)
 
 SCALAR_LOADERS: tuple[Any, ...] = (
     selectinload(Ticket.category),
@@ -33,6 +38,47 @@ DETAIL_LOADERS: tuple[Any, ...] = (
     selectinload(Ticket.attachments),
     selectinload(Ticket.logs),
 )
+
+#: Поля поиска по пулу. Описание намеренно не ищем: на длинных текстах это
+#: seq scan по всей таблице, а инженер ищет номер, тему или человека.
+POOL_SEARCH_FIELDS = (
+    Ticket.subject,
+    Employee.last_name,
+    Employee.first_name,
+    Employee.username,
+)
+
+#: Сортировки пула. Ключи — контракт API, порядок по id разрешает ничьи
+#: (одинаковый created_at у заявок одной транзакции).
+POOL_ORDERS: dict[str, tuple[Any, ...]] = {
+    "created_desc": (Ticket.created_at.desc(), Ticket.id.desc()),
+    "created_asc": (Ticket.created_at.asc(), Ticket.id.asc()),
+    "updated_desc": (Ticket.updated_at.desc(), Ticket.id.desc()),
+}
+
+
+def pool_search_conditions(query: str) -> list[Any]:
+    """Условия поиска: номер, тема, ФИО и логин заявителя.
+
+    Как и в справочнике, учитывается второй расклад клавиатуры: «gtnhjd»
+    находит «Петров». Числовой запрос дополнительно сравнивается с номером
+    заявки — «№12» и «12» должны открывать одну и ту же заявку.
+    """
+    text = query.strip()
+    patterns = [like_pattern(text)]
+    shifted = layout_shift(text)
+    if shifted is not None:
+        patterns.append(like_pattern(shifted))
+
+    matches: list[Any] = [
+        field.ilike(pattern, escape=ILIKE_ESCAPE)
+        for pattern in patterns
+        for field in POOL_SEARCH_FIELDS
+    ]
+    number = text.lstrip("№#").strip()
+    if number.isdigit():
+        matches.append(Ticket.number == int(number))
+    return [or_(*matches)]
 
 
 class TicketRepository:
@@ -82,12 +128,20 @@ class TicketRepository:
         *,
         assignee_id: UUID | None = None,
         unassigned_only: bool = False,
+        q: str | None = None,
+        category_id: UUID | None = None,
+        sort: str = "created_desc",
     ) -> tuple[list[Ticket], int]:
         """Engineer pool across the whole company.
 
         ``assignee_id`` narrows the result to one engineer's queue,
         ``unassigned_only`` shows the fresh intake. Both are applied on top of
         the status filter; neither is combined implicitly.
+
+        ``q`` ищет по номеру, теме и заявителю (см. ``pool_search_conditions``),
+        ``category_id`` сужает пул категорией, ``sort`` выбирает порядок. Поиск
+        по заявителю требует join — он добавляется только когда есть запрос,
+        чтобы обычный пул не менял план выполнения.
         """
         conditions: list[Any] = []
         if status is not None:
@@ -96,18 +150,42 @@ class TicketRepository:
             conditions.append(Ticket.assignee_id == assignee_id)
         if unassigned_only:
             conditions.append(Ticket.assignee_id.is_(None))
-        return await self._page(conditions, page, size)
+        if category_id is not None:
+            conditions.append(Ticket.category_id == category_id)
 
-    async def _page(self, conditions: list[Any], page: int, size: int) -> tuple[list[Ticket], int]:
+        search = bool(q and q.strip())
+        if search:
+            conditions.extend(pool_search_conditions(q or ""))
+
+        return await self._page(
+            conditions,
+            page,
+            size,
+            join_employee=search,
+            order=POOL_ORDERS.get(sort, POOL_ORDERS["created_desc"]),
+        )
+
+    async def _page(
+        self,
+        conditions: list[Any],
+        page: int,
+        size: int,
+        *,
+        join_employee: bool = False,
+        order: tuple[Any, ...] | None = None,
+    ) -> tuple[list[Ticket], int]:
         params = PageParams(page=page, size=size)
         filtered = select(Ticket).where(*conditions)
+        if join_employee:
+            filtered = filtered.join(Employee, Ticket.employee_id == Employee.id)
+        order_by = order or POOL_ORDERS["created_desc"]
 
         total = await self._session.scalar(
             select(func.count()).select_from(filtered.order_by(None).subquery())
         )
         rows = await self._session.scalars(
             filtered.options(*SCALAR_LOADERS)
-            .order_by(Ticket.created_at.desc(), Ticket.id.desc())
+            .order_by(*order_by)
             .offset(params.offset)
             .limit(params.limit)
         )

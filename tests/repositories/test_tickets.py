@@ -40,8 +40,14 @@ async def seed_chat(
     messages: int = 0,
     logs: int = 0,
     attachments: int = 0,
+    ticket_attachments: int = 0,
 ) -> None:
-    """Write chat children directly, bypassing the repository under test."""
+    """Write chat children directly, bypassing the repository under test.
+
+    ``attachments`` цепляются к сообщениям (как файл в переписке), а
+    ``ticket_attachments`` — к самой заявке: это разные коллекции и разные
+    пузыри интерфейса.
+    """
     created: list[TicketMessage] = []
     for index in range(messages):
         message = TicketMessage(
@@ -68,6 +74,18 @@ async def seed_chat(
                 message_id=parent.id if parent else None,
                 filename=f"f{index}.png",
                 stored_path=f"{ticket.id}/f{index}.png",
+                content_type="image/png",
+                size_bytes=10,
+                uploaded_by_employee_id=author.id,
+            )
+        )
+    for index in range(ticket_attachments):
+        session.add(
+            TicketAttachment(
+                ticket_id=ticket.id,
+                message_id=None,
+                filename=f"t{index}.png",
+                stored_path=f"{ticket.id}/t{index}.png",
                 content_type="image/png",
                 size_bytes=10,
                 uploaded_by_employee_id=author.id,
@@ -100,14 +118,24 @@ class TestReads:
     ) -> None:
         author = await employee_factory()
         ticket = await ticket_factory(employee=author)
-        await seed_chat(session, ticket, author=author, messages=3, logs=2, attachments=1)
+        await seed_chat(
+            session,
+            ticket,
+            author=author,
+            messages=3,
+            logs=2,
+            attachments=1,
+            ticket_attachments=1,
+        )
 
         detail = await repo.get_detail(ticket.id)
 
         assert detail is not None
         assert len(detail.messages) == 3
         assert len(detail.logs) == 2
-        assert len(detail.attachments) == 1
+        # Коллекции разные: файл заявки и файл сообщения не смешиваются.
+        assert [a.filename for a in detail.attachments] == ["t0.png"]
+        assert [a.filename for a in detail.messages[0].attachments] == ["f0.png"]
         assert all(message.author_employee is author for message in detail.messages)
 
     async def test_detail_messages_carry_the_engineer_author(

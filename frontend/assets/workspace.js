@@ -20,10 +20,20 @@ var Workspace = (function () {
     status: "",
     onlyMine: false,
     onlyUnassigned: false,
+    // Поиск и фильтры пула; живут и в адресной строке, чтобы ссылкой можно
+    // было поделиться («свободные новые по сети»).
+    q: "",
+    categoryId: "",
+    assigneeId: "",
+    sort: "created_desc",
+    categories: [],
     tickets: [],
     total: 0,
     page: 1,
     selected: null,
+    // Последняя отрисованная карточка: нужна, чтобы вернуть кнопки после
+    // действия, не дожидаясь следующего опроса.
+    ticket: null,
     tick: 0,
     timer: null,
     busy: false,
@@ -72,9 +82,15 @@ var Workspace = (function () {
     );
     box.classList.remove("hidden");
     window.clearTimeout(noticeTimer);
+    noticeTimer = null;
+    // Ошибка остаётся до следующего сообщения: инженер должен успеть её
+    // прочитать, а не ловить исчезнувший текст через 12 секунд.
+    if (text && tone === "error") {
+      return;
+    }
     noticeTimer = window.setTimeout(function () {
       box.classList.add("hidden");
-    }, tone === "error" ? 12000 : 5000);
+    }, 5000);
   }
 
   var STATUS_LABELS = { new: "Новая", in_progress: "В работе", closed: "Закрыта" };
@@ -257,7 +273,77 @@ var Workspace = (function () {
     if (state.onlyUnassigned) {
       parts.push("unassigned=true");
     }
+    if (state.q) {
+      parts.push("q=" + encodeURIComponent(state.q));
+    }
+    if (state.categoryId) {
+      parts.push("category_id=" + encodeURIComponent(state.categoryId));
+    }
+    if (state.assigneeId) {
+      parts.push("assignee_id=" + encodeURIComponent(state.assigneeId));
+    }
+    if (state.sort && state.sort !== "created_desc") {
+      parts.push("sort=" + encodeURIComponent(state.sort));
+    }
     return parts.join("&");
+  }
+
+  /* Фильтры в адресной строке: ссылку на «свободные новые» можно передать
+     коллеге, а кнопка «назад» возвращает прежний срез. Пишем replaceState,
+     чтобы не плодить записи истории на каждый keystroke. */
+  var FILTER_PARAMS = ["status", "mine", "unassigned", "q", "category_id", "assignee_id", "sort"];
+
+  function writeFiltersUrl() {
+    var params = new URLSearchParams(window.location.search);
+    FILTER_PARAMS.forEach(function (key) { params.delete(key); });
+    if (state.status) { params.set("status", state.status); }
+    if (state.onlyMine) { params.set("mine", "true"); }
+    if (state.onlyUnassigned) { params.set("unassigned", "true"); }
+    if (state.q) { params.set("q", state.q); }
+    if (state.categoryId) { params.set("category_id", state.categoryId); }
+    if (state.assigneeId) { params.set("assignee_id", state.assigneeId); }
+    if (state.sort && state.sort !== "created_desc") { params.set("sort", state.sort); }
+    var query = params.toString();
+    window.history.replaceState(null, "",
+      window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+  }
+
+  function readFiltersUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var status = params.get("status") || "";
+    state.status = ["new", "in_progress", "closed"].indexOf(status) >= 0 ? status : "";
+    state.onlyMine = params.get("mine") === "true";
+    state.onlyUnassigned = params.get("unassigned") === "true";
+    if (state.onlyMine && state.onlyUnassigned) {
+      // Взаимоисключающие флаги: оставляем «мои», как и в обработчике чекбокса.
+      state.onlyUnassigned = false;
+    }
+    state.q = (params.get("q") || "").slice(0, 100);
+    state.categoryId = params.get("category_id") || "";
+    state.assigneeId = params.get("assignee_id") || "";
+    var sort = params.get("sort") || "created_desc";
+    state.sort = ["created_desc", "created_asc", "updated_desc"].indexOf(sort) >= 0
+      ? sort
+      : "created_desc";
+  }
+
+  function syncFilterControls() {
+    el("only-mine").checked = state.onlyMine;
+    el("only-unassigned").checked = state.onlyUnassigned;
+    el("pool-q").value = state.q;
+    el("pool-category").value = state.categoryId;
+    el("pool-assignee").value = state.assigneeId;
+    el("pool-sort").value = state.sort;
+    renderTabs();
+  }
+
+  function reloadPool() {
+    state.page = 1;
+    writeFiltersUrl();
+    return loadPool().catch(function (error) {
+      notice(error.message, "error");
+      return null;
+    });
   }
 
   function renderTabs() {
@@ -414,6 +500,27 @@ var Workspace = (function () {
         fromStaff ? "bg-blue-600 text-white" : "bg-white border border-slate-200 text-slate-800"
       ), message.body));
 
+      // Файлы сообщения живут в пузыре: скриншот относится к реплике.
+      var files = message.attachments || [];
+      if (files.length) {
+        var attached = tag("div", "mt-1 space-y-1");
+        files.forEach(function (file) {
+          var line = tag("div", "flex items-center gap-2 text-xs");
+          var link = tag("button", "underline hover:no-underline " + (
+            fromStaff ? "text-white" : "text-blue-700"
+          ), file.filename);
+          link.type = "button";
+          link.addEventListener("click", function () {
+            downloadFile(ticket.id, file.id, file.filename);
+          });
+          line.appendChild(link);
+          line.appendChild(tag("span", fromStaff ? "text-blue-100" : "text-slate-500",
+            Api.formatSize(file.size_bytes)));
+          attached.appendChild(line);
+        });
+        bubble.appendChild(attached);
+      }
+
       // Заявитель слева, ИТ-отдел справа — как в обычном чате.
       if (fromStaff) {
         row.appendChild(bubble);
@@ -448,6 +555,7 @@ var Workspace = (function () {
   }
 
   function renderDetail(ticket) {
+    state.ticket = ticket || null;
     show(el("detail-placeholder"), !ticket);
     show(el("detail-body"), Boolean(ticket));
     if (!ticket) {
@@ -498,13 +606,18 @@ var Workspace = (function () {
 
     take.disabled = !canTake(ticket) || state.busy;
     close.disabled = !canClose(ticket) || state.busy;
-    hours.disabled = !canClose(ticket) || state.busy;
-    if (ticket.worked_hours != null) {
-      // Подставляем прежнее значение (при переоткрытии), чтобы исполнитель
-      // видел его и мог поправить перед повторным закрытием.
-      hours.value = String(ticket.worked_hours).replace(".", ",");
-    } else {
-      hours.value = "";
+    if (hours) {
+      // Часы теперь в диалоге закрытия; прежнее значение подставляем, чтобы
+      // при переоткрытии исполнитель видел его и мог поправить. Пока диалог
+      // открыт, поле не трогаем: опрос карточки раз в 5 секунд иначе стирал бы
+      // уже введённое значение.
+      var dialog = el("close-dialog");
+      hours.disabled = state.busy;
+      if (!dialog || !dialog.open) {
+        hours.value = ticket.worked_hours != null
+          ? String(ticket.worked_hours).replace(".", ",")
+          : "";
+      }
     }
     el("reply-body").disabled = !canAnswer(ticket);
     reply.disabled = !canAnswer(ticket) || state.busy;
@@ -522,10 +635,14 @@ var Workspace = (function () {
 
   function loadAssignees() {
     if (state.assignees) {
+      // Список мог быть загружен раньше фильтра пула — наполняем и его.
+      fillPoolAssignees(state.assignees);
       return Promise.resolve(state.assignees);
     }
     return Api.get("/workspace/assignees").then(function (items) {
       state.assignees = items;
+      // Тот же список нужен фильтру пула «очередь исполнителя».
+      fillPoolAssignees(items);
       return items;
     });
   }
@@ -604,6 +721,7 @@ var Workspace = (function () {
 
   function loadCreateCategories() {
     return Api.get("/categories").then(function (categories) {
+      state.categories = categories;
       var select = el("create-category");
       clear(select);
       var placeholder = tag("option", null, "Выберите категорию");
@@ -614,10 +732,73 @@ var Workspace = (function () {
         option.value = category.id;
         select.appendChild(option);
       });
+      fillPoolCategories(categories);
       syncCreateSubmit();
+      syncCreateCategoryHint();
     }).catch(function (error) {
       notice(error.message, "error");
     });
+  }
+
+  /* -- счётчики и подсказки формы создания -------------------------------- */
+  function syncCreateCounters() {
+    var subject = el("create-subject");
+    var description = el("create-description");
+    if (subject) {
+      el("create-subject-count").textContent = subject.value.length + " / 200";
+    }
+    if (description) {
+      el("create-description-count").textContent = description.value.length + " / 10000";
+    }
+  }
+
+  function syncCreateCategoryHint() {
+    var hint = el("create-category-hint");
+    if (!hint) {
+      return;
+    }
+    var id = el("create-category").value;
+    var category = (state.categories || []).filter(function (item) {
+      return item.id === id;
+    })[0];
+    var text = category && category.description ? category.description : "";
+    hint.textContent = text;
+    show(hint, Boolean(text));
+  }
+
+  /* -- фильтры пула: те же справочники, что и в форме --------------------- */
+  function fillPoolCategories(categories) {
+    var select = el("pool-category");
+    if (!select) {
+      return;
+    }
+    clear(select);
+    var all = tag("option", null, "Все категории");
+    all.value = "";
+    select.appendChild(all);
+    categories.forEach(function (category) {
+      var option = tag("option", null, category.name);
+      option.value = category.id;
+      select.appendChild(option);
+    });
+    select.value = state.categoryId;
+  }
+
+  function fillPoolAssignees(items) {
+    var select = el("pool-assignee");
+    if (!select) {
+      return;
+    }
+    clear(select);
+    var all = tag("option", null, "Любой исполнитель");
+    all.value = "";
+    select.appendChild(all);
+    items.forEach(function (user) {
+      var option = tag("option", null, user.full_name);
+      option.value = user.id;
+      select.appendChild(option);
+    });
+    select.value = state.assigneeId;
   }
 
   function searchInitiators(query) {
@@ -705,11 +886,20 @@ var Workspace = (function () {
       category_id: categoryId
     }, file).then(function (ticket) {
       el("create-form").reset();
+      syncCreateCounters();
+      syncCreateCategoryHint();
       // Список инициаторов возвращаем к полному, чтобы следующую заявку
       // можно было создать без повторного поиска.
       searchInitiators("");
       el("create-status").textContent = "Заявка №" + ticket.number + " создана";
       notice("Заявка от имени сотрудника отправлена.", null);
+      // Карточку открываем сразу: инженер обычно отвечает на неё же, а не
+      // ищет созданную заявку в пуле (как уже делает портал заявителя).
+      state.selected = ticket.id;
+      state.detailTab = "ticket";
+      renderDetail(ticket);
+      syncPolling(ticket);
+      updateTicketUrl(ticket.id);
       return loadPool();
     }).catch(function (error) {
       el("create-status").textContent = "";
@@ -909,6 +1099,11 @@ var Workspace = (function () {
       return refreshSelected();
     }).finally(function () {
       state.busy = false;
+      // Карточка отрисована, пока busy был true; без повторного применения
+      // состояния кнопки остались бы заблокированными до следующего опроса.
+      if (state.ticket) {
+        applyActionState(state.ticket);
+      }
     });
   }
 
@@ -922,21 +1117,51 @@ var Workspace = (function () {
     );
   }
 
-  function closeTicket() {
+  /* -- закрытие с подтверждением ----------------------------------------- */
+  function openCloseDialog() {
+    if (!state.selected) {
+      return;
+    }
+    var dialog = el("close-dialog");
+    el("close-dialog-ticket").textContent = el("detail-subject").textContent;
+    el("close-dialog-error").textContent = "";
+    // Часы уже подставлены в applyActionState (прежнее значение при переоткрытии).
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+    el("close-hours").focus();
+  }
+
+  function hideCloseDialog() {
+    var dialog = el("close-dialog");
+    if (typeof dialog.close === "function") {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  }
+
+  function closeTicket(withHours) {
     if (!state.selected) {
       return Promise.resolve(null);
     }
-    // Допускаем «1,5» и «1.5»; целое и до двух знаков после запятой —
-    // серверный лимит NUMERIC(6,2) (до 9999.99).
-    var raw = el("close-hours").value.trim().replace(",", ".");
     var body = {};
-    if (raw) {
-      if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) > 9999.99) {
-        notice("Часы: число от 0 до 9999,99, не более двух знаков после запятой", "error");
-        return Promise.resolve(null);
+    if (withHours) {
+      // Допускаем «1,5» и «1.5»; целое и до двух знаков после запятой —
+      // серверный лимит NUMERIC(6,2) (до 9999.99).
+      var raw = el("close-hours").value.trim().replace(",", ".");
+      if (raw) {
+        if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) > 9999.99) {
+          el("close-dialog-error").textContent =
+            "Часы: число от 0 до 9999,99, не более двух знаков после запятой";
+          return Promise.resolve(null);
+        }
+        body.worked_hours = Number(raw);
       }
-      body.worked_hours = Number(raw);
     }
+    hideCloseDialog();
     return runAction(
       Api.postJson("/workspace/tickets/" + encodeURIComponent(state.selected) + "/close", body),
       "Заявка закрыта"
@@ -954,12 +1179,26 @@ var Workspace = (function () {
       notice("Введите текст ответа", "error");
       return Promise.resolve(null);
     }
+    var fileInput = el("reply-file");
+    var file = (fileInput && fileInput.files[0]) || null;
+    var fileProblem = Api.validateFile(file);
+    if (fileProblem) {
+      notice(fileProblem, "error");
+      return Promise.resolve(null);
+    }
 
     var button = el("reply-submit");
     button.disabled = true;
-    return Api.postJson("/workspace/tickets/" + encodeURIComponent(ticketId) + "/messages", { body: body })
+    var path = "/workspace/tickets/" + encodeURIComponent(ticketId) + "/messages";
+    // С файлом — multipart, без файла — прежний JSON: сервер принимает оба.
+    var request = file
+      ? Api.postMultipart(path, { body: body }, file)
+      : Api.postJson(path, { body: body });
+
+    return request
       .then(function () {
         el("reply-body").value = "";
+        clearReplyFile();
         notice("Ответ отправлен заявителю", null);
         return refreshSelected().then(function () {
           return loadPool();
@@ -972,6 +1211,36 @@ var Workspace = (function () {
       .finally(function () {
         button.disabled = false;
       });
+  }
+
+  /* -- файл к ответу ------------------------------------------------------ */
+  function clearReplyFile() {
+    var input = el("reply-file");
+    if (input) {
+      input.value = "";
+    }
+    show(el("reply-file-info"), false);
+    var name = el("reply-file-name");
+    if (name) {
+      name.textContent = "";
+    }
+  }
+
+  function onReplyFileChange() {
+    var input = el("reply-file");
+    var file = (input && input.files[0]) || null;
+    if (!file) {
+      clearReplyFile();
+      return;
+    }
+    var problem = Api.validateFile(file);
+    if (problem) {
+      notice(problem, "error");
+      clearReplyFile();
+      return;
+    }
+    el("reply-file-name").textContent = file.name + " · " + Api.formatSize(file.size);
+    show(el("reply-file-info"), true);
   }
 
   function downloadFile(ticketId, attachmentId, name) {
@@ -1089,11 +1358,14 @@ var Workspace = (function () {
 
   /* -- страница пула ---------------------------------------------------- */
   function startPoolPage() {
+    // Срез пула мог прийти в ссылке: восстанавливаем его до первой загрузки.
+    readFiltersUrl();
+    syncFilterControls();
+
     Array.prototype.forEach.call(document.querySelectorAll("[data-tab]"), function (button) {
       button.addEventListener("click", function () {
         state.status = button.getAttribute("data-tab") || "";
-        state.page = 1;
-        loadPool().catch(function (error) { notice(error.message, "error"); });
+        reloadPool();
       });
     });
 
@@ -1114,8 +1386,7 @@ var Workspace = (function () {
         unassigned.checked = false;
         state.onlyUnassigned = false;
       }
-      state.page = 1;
-      loadPool().catch(function (error) { notice(error.message, "error"); });
+      reloadPool();
     });
     unassigned.addEventListener("change", function () {
       state.onlyUnassigned = unassigned.checked;
@@ -1123,8 +1394,7 @@ var Workspace = (function () {
         mine.checked = false;
         state.onlyMine = false;
       }
-      state.page = 1;
-      loadPool().catch(function (error) { notice(error.message, "error"); });
+      reloadPool();
     });
 
     el("page-prev").addEventListener("click", function () {
@@ -1147,20 +1417,75 @@ var Workspace = (function () {
       window.location.assign("/workspace/login");
     });
     el("take").addEventListener("click", takeTicket);
-    el("close").addEventListener("click", closeTicket);
+    el("close").addEventListener("click", openCloseDialog);
+    el("close-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      closeTicket(true);
+    });
+    el("close-without-hours").addEventListener("click", function () {
+      closeTicket(false);
+    });
+    el("close-cancel").addEventListener("click", hideCloseDialog);
     el("assign").addEventListener("click", assignTicket);
     el("assignee-select").addEventListener("change", function () {
       var select = el("assignee-select");
       el("assign").disabled = state.busy || !select.value || select.value === select.dataset.assigneeId;
     });
     el("reply-form").addEventListener("submit", sendReply);
+    el("reply-file").addEventListener("change", onReplyFileChange);
+    el("reply-file-clear").addEventListener("click", clearReplyFile);
     el("create-form").addEventListener("submit", submitCreateTicket);
     el("initiator-search").addEventListener("input", onInitiatorSearchInput);
     el("initiator-select").addEventListener("change", syncCreateSubmit);
     ["create-subject", "create-description"].forEach(function (id) {
-      el(id).addEventListener("input", syncCreateSubmit);
+      el(id).addEventListener("input", function () {
+        syncCreateSubmit();
+        syncCreateCounters();
+      });
     });
-    el("create-category").addEventListener("change", syncCreateSubmit);
+    el("create-category").addEventListener("change", function () {
+      syncCreateSubmit();
+      syncCreateCategoryHint();
+    });
+    syncCreateCounters();
+
+    /* -- поиск и фильтры пула ------------------------------------------- */
+    var poolSearchTimer = null;
+    el("pool-filters").addEventListener("submit", function (event) {
+      event.preventDefault();
+      state.q = el("pool-q").value.trim();
+      reloadPool();
+    });
+    el("pool-q").addEventListener("input", function () {
+      window.clearTimeout(poolSearchTimer);
+      poolSearchTimer = window.setTimeout(function () {
+        state.q = el("pool-q").value.trim();
+        reloadPool();
+      }, 300);
+    });
+    el("pool-category").addEventListener("change", function () {
+      state.categoryId = el("pool-category").value;
+      reloadPool();
+    });
+    el("pool-assignee").addEventListener("change", function () {
+      state.assigneeId = el("pool-assignee").value;
+      reloadPool();
+    });
+    el("pool-sort").addEventListener("change", function () {
+      state.sort = el("pool-sort").value;
+      reloadPool();
+    });
+    el("pool-reset").addEventListener("click", function () {
+      state.q = "";
+      state.categoryId = "";
+      state.assigneeId = "";
+      state.sort = "created_desc";
+      state.status = "";
+      state.onlyMine = false;
+      state.onlyUnassigned = false;
+      syncFilterControls();
+      reloadPool();
+    });
 
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) {
@@ -1186,7 +1511,12 @@ var Workspace = (function () {
       // лишний 401 не нужен. Ждём их целиком: автоподстановка инициатора из
       // ссылки обязана идти после searchInitiators(""), иначе ответ списка
       // перезаписал бы выбор.
-      return Promise.all([loadCreateCategories(), searchInitiators("")]).then(function () {
+      return Promise.all([
+        loadCreateCategories(),
+        searchInitiators(""),
+        // Список исполнителей нужен и фильтру пула, и передаче заявки.
+        loadAssignees().catch(function () { return null; })
+      ]).then(function () {
         return loadPool().catch(function (error) {
           notice(error.message, "error");
           return null;

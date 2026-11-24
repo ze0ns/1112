@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.deps import (
@@ -20,13 +20,19 @@ from app.api.deps import (
     TicketQueriesDep,
     TicketWorkflowDep,
 )
-from app.api.form_helpers import CategoryId, FormFields, OptionalFile, file_or_none, form_error
+from app.api.form_helpers import (
+    CategoryId,
+    FormFields,
+    OptionalFile,
+    file_or_none,
+    form_error,
+    message_payload,
+)
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Ticket, TicketStatus, User
 from app.schemas import (
     DepartmentNode,
     EmployeeShort,
-    MessageCreate,
     MessageRead,
     Page,
     PhonebookEntry,
@@ -54,16 +60,35 @@ async def list_pool(
     status: StatusFilter = None,
     mine: bool = False,
     unassigned: bool = False,
+    q: Annotated[
+        str | None,
+        Query(max_length=100, description="Номер, тема или заявитель (ФИО/логин)"),
+    ] = None,
+    category_id: Annotated[UUID | None, Query(description="Только эта категория")] = None,
+    assignee_id: Annotated[
+        UUID | None,
+        Query(description="Очередь конкретного исполнителя; приоритетнее флага mine"),
+    ] = None,
+    sort: Annotated[
+        Literal["created_desc", "created_asc", "updated_desc"],
+        Query(description="Порядок выдачи; по умолчанию — новые сверху"),
+    ] = "created_desc",
     page: Annotated[int, Query(ge=1)] = 1,
     size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> Page[TicketRead]:
     params = PageParams(page=page, size=size)
+    # Явный исполнитель важнее флага «мои»: иначе ссылка на чужую очередь
+    # молча показывала бы свою.
+    queue = assignee_id if assignee_id is not None else (principal.id if mine else None)
     items, total = await queries.list_workspace(
         status,
         params.page,
         params.size,
-        assignee_id=principal.id if mine else None,
+        assignee_id=queue,
         unassigned_only=unassigned,
+        q=q,
+        category_id=category_id,
+        sort=sort,
     )
     return Page[TicketRead].build(
         [TicketRead.model_validate(item) for item in items], total, params
@@ -207,15 +232,21 @@ async def close_ticket(
     response_model=MessageRead,
     status_code=201,
     summary="Ответ исполнителя",
+    description=(
+        "Тело — JSON `{\"body\": \"...\"}` либо multipart-форма с полями `body` и "
+        "необязательным `attachment`: инструкцию со скриншотом можно отправить "
+        "тем же сообщением."
+    ),
 )
 async def answer(
     ticket_id: UUID,
-    data: MessageCreate,
+    request: Request,
     principal: StaffDep,
     messaging: TicketMessagingDep,
     background_tasks: BackgroundTasks,
 ) -> MessageRead:
-    message = await messaging.add_user_message(principal, ticket_id, data)
+    data, attachment = await message_payload(request)
+    message = await messaging.add_user_message(principal, ticket_id, data, attachment)
     notifications.schedule_message(background_tasks, ticket_id, message.id)
     return MessageRead.model_validate(message)
 

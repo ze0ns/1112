@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 from pydantic import ValidationError
 from starlette.responses import FileResponse
 
@@ -23,11 +23,17 @@ from app.api.deps import (
     TicketMessagingDep,
     TicketQueriesDep,
 )
-from app.api.form_helpers import CategoryId, FormFields, OptionalFile, file_or_none, form_error
+from app.api.form_helpers import (
+    CategoryId,
+    FormFields,
+    OptionalFile,
+    file_or_none,
+    form_error,
+    message_payload,
+)
 from app.core.pagination import PageParams
 from app.infrastructure.db.models import Ticket, TicketStatus
 from app.schemas import (
-    MessageCreate,
     MessageRead,
     Page,
     TicketCreate,
@@ -96,15 +102,20 @@ async def get_ticket(
     response_model=MessageRead,
     status_code=status.HTTP_201_CREATED,
     summary="Сообщение заявителя (реанимирует закрытую заявку)",
+    description=(
+        "Тело — JSON `{\"body\": \"...\"}` либо multipart-форма с полями `body` и "
+        "необязательным `attachment` (один файл, лимит и типы как при создании заявки)."
+    ),
 )
 async def add_ticket_message(
     ticket_id: UUID,
-    data: MessageCreate,
+    request: Request,
     background_tasks: BackgroundTasks,
     principal: EmployeeDep,
     messaging: TicketMessagingDep,
 ) -> MessageRead:
-    message = await messaging.add_employee_message(principal, ticket_id, data)
+    data, attachment = await message_payload(request)
+    message = await messaging.add_employee_message(principal, ticket_id, data, attachment)
     notifications.schedule_message(background_tasks, ticket_id, message.id)
     return MessageRead.model_validate(message)
 

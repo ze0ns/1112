@@ -44,14 +44,20 @@ class TicketQueryService:
         *,
         assignee_id: UUID | None = None,
         unassigned_only: bool = False,
+        q: str | None = None,
+        category_id: UUID | None = None,
+        sort: str = "created_desc",
     ) -> tuple[list[Ticket], int]:
-        """Общий пул инженеров: все тикеты компании с фильтрами."""
+        """Общий пул инженеров: все тикеты компании с фильтрами и поиском."""
         return await self._tickets.list_for_workspace(
             status,
             page,
             size,
             assignee_id=assignee_id,
             unassigned_only=unassigned_only,
+            q=q,
+            category_id=category_id,
+            sort=sort,
         )
 
     async def get_workspace(self, ticket_id: UUID) -> Ticket:

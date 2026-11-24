@@ -59,6 +59,41 @@
         </label>
       </div>
 
+      <!-- Поиск и фильтры: номер, тема, заявитель, категория, очередь, порядок. -->
+      <form id="pool-filters" class="space-y-2 mb-3" role="search">
+        <label class="block text-sm">
+          <span class="text-slate-600">Поиск: №, тема или заявитель</span>
+          <input id="pool-q" type="search" maxlength="100" autocomplete="off"
+                 class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+                 placeholder="например: 128, принтер, Иванова">
+        </label>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="text-xs">
+            <span class="block text-slate-600">Категория</span>
+            <select id="pool-category"
+                    class="mt-1 rounded border border-slate-300 px-2 py-1.5 text-sm bg-white"></select>
+          </label>
+          <label class="text-xs">
+            <span class="block text-slate-600">Исполнитель</span>
+            <select id="pool-assignee"
+                    class="mt-1 rounded border border-slate-300 px-2 py-1.5 text-sm bg-white"></select>
+          </label>
+          <label class="text-xs">
+            <span class="block text-slate-600">Порядок</span>
+            <select id="pool-sort"
+                    class="mt-1 rounded border border-slate-300 px-2 py-1.5 text-sm bg-white">
+              <option value="created_desc">Новые сверху</option>
+              <option value="created_asc">Старые сверху</option>
+              <option value="updated_desc">Недавно обновлённые</option>
+            </select>
+          </label>
+          <button id="pool-reset" type="button"
+                  class="px-2 py-1.5 rounded border border-slate-300 text-xs hover:bg-slate-50">
+            Сбросить
+          </button>
+        </div>
+      </form>
+
       <ul id="ticket-list" class="divide-y divide-slate-200"></ul>
       <p id="tickets-empty" class="text-sm text-slate-500 py-2">По этому фильтру заявок нет.</p>
 
@@ -124,6 +159,17 @@
                         class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5"
                         placeholder="Что сделано или что нужно от заявителя"></textarea>
             </label>
+            <!-- Файл к ответу: инструкция со скриншотом уходит тем же сообщением. -->
+            <label class="block text-sm">
+              <span class="text-slate-600">Файл к ответу (необязательно, до 10 МБ)</span>
+              <input id="reply-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.docx"
+                     class="mt-1 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-200 file:px-3 file:py-1.5">
+            </label>
+            <p id="reply-file-info" class="hidden text-xs text-slate-600">
+              <span id="reply-file-name"></span>
+              <button id="reply-file-clear" type="button"
+                      class="ml-2 px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-50">Убрать</button>
+            </p>
             <p id="reply-hint" class="text-xs text-slate-500"></p>
             <div class="flex flex-wrap items-center gap-2">
               <button id="reply-submit" type="submit"
@@ -134,11 +180,6 @@
                       class="px-3 py-1.5 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
                 Взять в работу
               </button>
-              <label class="flex items-center gap-1.5 text-xs text-slate-500">
-                Отработано, ч
-                <input id="close-hours" type="text" inputmode="decimal" placeholder="1,5"
-                       class="w-16 rounded border border-slate-300 px-2 py-1.5 text-sm bg-white disabled:opacity-60" />
-              </label>
               <button id="close" type="button"
                       class="px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">
                 Закрыть
@@ -201,6 +242,7 @@
           <input id="create-subject" type="text" maxlength="200" required
                  class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
                  placeholder="Коротко: что случилось">
+          <span id="create-subject-count" class="block text-xs text-slate-400 mt-0.5 text-right"></span>
         </label>
 
         <label class="block text-sm">
@@ -208,17 +250,19 @@
           <textarea id="create-description" rows="3" maxlength="10000" required
                     class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
                     placeholder="Подробности для инженера"></textarea>
+          <span id="create-description-count" class="block text-xs text-slate-400 mt-0.5 text-right"></span>
         </label>
 
         <label class="block text-sm">
           <span class="text-slate-600">Категория</span>
           <select id="create-category" required
                   class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm bg-white"></select>
+          <span id="create-category-hint" class="hidden block text-xs text-slate-500 mt-0.5"></span>
         </label>
 
         <label class="block text-sm">
-          <span class="text-slate-600">Файл (необязательно)</span>
-          <input id="create-file" type="file"
+          <span class="text-slate-600">Файл (необязательно, до 10 МБ)</span>
+          <input id="create-file" type="file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.docx"
                  class="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm">
         </label>
 
@@ -233,6 +277,36 @@
     </section>
   </div>
 </main>
+
+<!-- Закрытие необратимо для инженера: вернуть заявку может только заявитель.
+     Поэтому подтверждаем и сразу спрашиваем отработанные часы. -->
+<dialog id="close-dialog" class="w-full max-w-md rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40">
+  <form id="close-form" class="p-5 space-y-3" novalidate>
+    <div>
+      <h2 class="font-semibold">Закрыть заявку</h2>
+      <p id="close-dialog-ticket" class="text-sm text-slate-600 mt-1"></p>
+    </div>
+    <label class="block text-sm">
+      <span class="text-slate-600">Отработано, ч</span>
+      <input id="close-hours" type="text" inputmode="decimal" placeholder="1,5"
+             class="mt-1 w-32 rounded border border-slate-300 px-2 py-1.5 text-sm bg-white">
+      <span class="block text-xs text-slate-500 mt-0.5">
+        Число от 0 до 9999,99, не более двух знаков после запятой.
+      </span>
+    </label>
+    <p id="close-dialog-error" class="text-sm text-red-700"></p>
+    <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
+      <button id="close-confirm" type="submit"
+              class="px-4 py-2 rounded bg-emerald-700 text-white hover:bg-emerald-800">Закрыть</button>
+      <button id="close-without-hours" type="button"
+              class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">
+        Закрыть без учёта
+      </button>
+      <button id="close-cancel" type="button"
+              class="px-3 py-2 rounded border border-slate-300 text-sm hover:bg-slate-50">Отмена</button>
+    </div>
+  </form>
+</dialog>
 
 <footer class="max-w-7xl mx-auto px-4 pb-8 text-xs text-slate-500">
   Открытая заявка обновляется автоматически каждые 5 секунд; закрытая — только по кнопке «Обновить».

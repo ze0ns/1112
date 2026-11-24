@@ -26,6 +26,7 @@ from app.infrastructure.db.models import (
     TicketStatus,
     User,
 )
+from app.infrastructure.repositories.attachments import AttachmentRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.tickets import TicketRepository
@@ -45,12 +46,14 @@ def workflow(session: AsyncSession) -> TicketWorkflowService:
 
 
 @pytest.fixture
-def messaging(session: AsyncSession) -> TicketMessageService:
+def messaging(session: AsyncSession, storage) -> TicketMessageService:
     return TicketMessageService(
         session,
         TicketRepository(session),
         MessageRepository(session),
         LogRepository(session),
+        AttachmentRepository(session),
+        storage,
     )
 
 
