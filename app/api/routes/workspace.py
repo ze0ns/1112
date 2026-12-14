@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 from pydantic import TypeAdapter, ValidationError
+from starlette.responses import Response
 
 from app.api.deps import (
     PhonebookDep,
@@ -20,6 +21,7 @@ from app.api.deps import (
     TicketQueriesDep,
     TicketWorkflowDep,
 )
+from app.api.etag import conditional_json
 from app.api.form_helpers import (
     CategoryId,
     FormFields,
@@ -95,13 +97,21 @@ async def list_pool(
     )
 
 
-@router.get("/tickets/{ticket_id}", response_model=TicketDetail, summary="Карточка заявки")
+@router.get(
+    "/tickets/{ticket_id}",
+    response_model=TicketDetail,
+    summary="Карточка заявки",
+    responses={304: {"description": "Карточка не изменилась: совпал If-None-Match"}},
+)
 async def get_ticket(
     ticket_id: UUID,
+    request: Request,
     principal: StaffDep,
     queries: TicketQueriesDep,
-) -> Ticket:
-    return await queries.get_workspace(ticket_id)
+) -> Response:
+    """Карточка с ETag: опрос раз в 5 секунд отдаёт 304, если ничего не менялось."""
+    ticket = await queries.get_workspace(ticket_id)
+    return conditional_json(request, TicketDetail.model_validate(ticket).model_dump(mode="json"))
 
 
 @router.post(
@@ -192,8 +202,11 @@ async def assign_ticket(
     data: TicketAssign,
     principal: StaffDep,
     workflow: TicketWorkflowDep,
+    background_tasks: BackgroundTasks,
 ) -> Ticket:
-    return await workflow.assign(principal, ticket_id, data.assignee_id)
+    ticket = await workflow.assign(principal, ticket_id, data.assignee_id)
+    notifications.schedule_assignment(background_tasks, ticket.id, ticket.assignee.id)
+    return ticket
 
 
 @router.post("/tickets/{ticket_id}/take", response_model=TicketDetail, summary="Взять в работу")
@@ -210,19 +223,50 @@ async def take_ticket(
     return ticket
 
 
+@router.post(
+    "/tickets/{ticket_id}/waiting",
+    response_model=TicketDetail,
+    summary="Отложить: заявка ждёт заявителя",
+    include_in_schema=False,
+)
+async def wait_for_applicant(
+    ticket_id: UUID,
+    principal: StaffDep,
+    workflow: TicketWorkflowDep,
+    background_tasks: BackgroundTasks,
+) -> Ticket:
+    """Исполнитель ответил и ждёт реакции заявителя.
+
+    Заявка остаётся за исполнителем; ответ заявителя вернёт её в работу.
+    Закрыть можно и из этого состояния — если ответа так и нет.
+    """
+    ticket = await workflow.wait_for_applicant(principal, ticket_id)
+    notifications.schedule_status_changed(
+        background_tasks, ticket.id, TicketStatus.IN_PROGRESS, TicketStatus.WAITING
+    )
+    return ticket
+
+
 @router.post("/tickets/{ticket_id}/close", response_model=TicketDetail, summary="Закрыть заявку")
 async def close_ticket(
     ticket_id: UUID,
     principal: StaffDep,
     workflow: TicketWorkflowDep,
+    queries: TicketQueriesDep,
     background_tasks: BackgroundTasks,
     payload: TicketClose | None = None,
 ) -> Ticket:
+    # Прежний статус читаем до мутации: закрыть можно и из waiting, и письмо
+    # заявителю должно назвать реальный переход, а не всегда «из работы».
+    previous = await queries.get_status(ticket_id)
     ticket = await workflow.close(
         principal, ticket_id, payload.worked_hours if payload else None
     )
     notifications.schedule_status_changed(
-        background_tasks, ticket.id, TicketStatus.IN_PROGRESS, TicketStatus.CLOSED
+        background_tasks,
+        ticket.id,
+        previous if previous is not None else TicketStatus.IN_PROGRESS,
+        TicketStatus.CLOSED,
     )
     return ticket
 
@@ -235,7 +279,9 @@ async def close_ticket(
     description=(
         "Тело — JSON `{\"body\": \"...\"}` либо multipart-форма с полями `body` и "
         "необязательным `attachment`: инструкцию со скриншотом можно отправить "
-        "тем же сообщением."
+        "тем же сообщением. Заголовок `Idempotency-Key` (UUID на попытку отправки) "
+        "защищает от дублей при ретраях: повтор с тем же ключом отдаёт уже "
+        "созданное сообщение."
     ),
 )
 async def answer(
@@ -246,8 +292,13 @@ async def answer(
     background_tasks: BackgroundTasks,
 ) -> MessageRead:
     data, attachment = await message_payload(request)
-    message = await messaging.add_user_message(principal, ticket_id, data, attachment)
-    notifications.schedule_message(background_tasks, ticket_id, message.id)
+    key = getattr(request.state, "idempotency_key", None)
+    message = await messaging.find_duplicate(principal, ticket_id, key)
+    if message is None:
+        message = await messaging.add_user_message(
+            principal, ticket_id, data, attachment, idempotency_key=key
+        )
+        notifications.schedule_message(background_tasks, ticket_id, message.id)
     return MessageRead.model_validate(message)
 
 

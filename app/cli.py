@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
 import sys
 from collections.abc import Sequence
 from typing import Any
 
-from app.core.config import settings
-from app.core.security import MIN_PASSWORD_LENGTH, hash_password
+from app.core.security import (
+    MIN_PASSWORD_LENGTH,
+    hash_password,
+    password_change_timestamp,
+)
 from app.infrastructure.db.models import User, UserRole
 from app.infrastructure.db.session import SessionFactory, engine
 from app.infrastructure.repositories.configs import ConfigRepository
@@ -58,6 +62,7 @@ async def seed_admin(login: str, password: str, force: bool) -> int:
                     hashed_password=hash_password(password),
                     full_name="Administrator",
                     role=UserRole.ADMIN,
+                    password_changed_at=password_change_timestamp(),
                 )
             )
             await session.commit()
@@ -66,6 +71,7 @@ async def seed_admin(login: str, password: str, force: bool) -> int:
 
         if force:
             user.hashed_password = hash_password(password)
+            user.password_changed_at = password_change_timestamp()
             await users.save(user)
             await session.commit()
             _emit({"status": "updated", "login": login, "role": user.role.value})
@@ -104,12 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     seed = subparsers.add_parser("seed-admin", help="создать или обновить администратора")
-    seed.add_argument("--login", default=settings.admin_login)
-    seed.add_argument(
-        "--password",
-        default=settings.admin_password,
-        help="по умолчанию берётся из ADMIN_PASSWORD",
-    )
+    seed.add_argument("--login", help="логин администратора; по умолчанию запрашивается")
     seed.add_argument("--force", action="store_true", help="переписать пароль существующего")
 
     subparsers.add_parser("sync-employees", help="импортировать сотрудников из Active Directory")
@@ -120,7 +121,15 @@ async def _run(argv: Sequence[str] | None) -> int:
     try:
         args = build_parser().parse_args(argv)
         if args.command == "seed-admin":
-            return await seed_admin(args.login, args.password or "", args.force)
+            login = (args.login or "").strip() or input("Логин администратора: ").strip()
+            # Пароль только через скрытый ввод: аргумент командной строки виден
+            # в `ps` и попадает в shell-историю.
+            password = getpass.getpass("Пароль (ввод скрыт): ")
+            confirm = getpass.getpass("Повторите пароль: ")
+            if password != confirm:
+                _emit({"status": "error", "error": "passwords do not match"})
+                return 1
+            return await seed_admin(login, password, args.force)
         if args.command == "sync-employees":
             return await sync_employees()
         return 2

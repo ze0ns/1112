@@ -32,11 +32,16 @@ LoginFormData = Annotated[OAuth2PasswordRequestForm, Depends()]
 
 
 def _require_trusted_proxy(secret: str | None) -> None:
-    """SSO-заголовок подделывается из браузера, поэтому нужен общий секрет.
+    """Проверяем, что запрос пришёл от доверенного прокси.
 
-    Без настроенного ``SSO_SHARED_SECRET`` вход разрешён только вне
-    production: иначе локальная разработка требует Kerberos-инфраструктуру, а
-    боевой контур случайно остаётся без проверки доверия.
+    Контракт зависит от ``SSO_SHARED_SECRET``:
+
+    * секрет задан — заголовок ``X-SSO-Secret`` обязателен и сравнивается с
+      секретом через ``hmac.compare_digest`` (константное время); отсутствие
+      или несовпадение — 403;
+    * секрет не задан — SSO разрешён только вне production (локальная
+      разработка без Kerberos); в production — 403 с указанием настроить
+      общий секрет.
     """
     if settings.sso_shared_secret is None:
         if settings.environment.strip().lower() == "production":
@@ -44,6 +49,7 @@ def _require_trusted_proxy(secret: str | None) -> None:
         return
     if not secret or not hmac.compare_digest(secret, settings.sso_shared_secret):
         raise Forbidden("SSO доступен только через доверенный веб-прокси")
+
 
 
 def _dev_login_allowed() -> bool:

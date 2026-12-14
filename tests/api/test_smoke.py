@@ -29,6 +29,7 @@ EXPECTED_API_PATHS = {
     "/api/auth/login",
     "/api/auth/sso",
     "/api/auth/me",
+    "/api/me/equipment",
     "/api/categories",
     "/api/tickets",
     "/api/tickets/my",
@@ -183,6 +184,7 @@ class TestRouteTable:
             "/workspace/config",
             "/workspace/phonebook",
             "/workspace/tools/pdf",
+            "/my-equipment",
             "/phonebook",
             "/phonebook/print",
         }
@@ -193,6 +195,7 @@ class TestRouteTable:
             "workspace/admin.html",
             "workspace/phonebook.html",
             "workspace/tools-pdf.html",
+            "equipment.html",
             "phonebook.html",
             "phonebook-print.html",
         }

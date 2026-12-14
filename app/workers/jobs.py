@@ -25,6 +25,7 @@ from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.tickets import TicketRepository
+from app.infrastructure.repositories.users import UserRepository
 from app.infrastructure.smtp.client import SMTPClient, SMTPConfigData
 from app.services.employee_sync import EmployeeSyncService
 from app.services.settings import smtp_data_from_model
@@ -323,3 +324,41 @@ async def run_employee_sync() -> None:
             logger.info("background AD sync finished: %s", result.as_dict())
     finally:
         _ad_sync_in_progress = False
+
+
+def assignment_mail(ticket: Ticket, assignee: User) -> Mail:
+    """Письмо исполнителю о назначении заявки."""
+    return Mail(
+        to=_staff_email(assignee),
+        subject=f"[{ticket_ref(ticket)}] назначена заявка: {ticket.subject}",
+        text="\n".join(
+            (
+                f"Вам назначена заявка «{ticket.subject}» (№{ticket.number}).",
+                "",
+                f"Категория: {ticket.category.name}",
+                f"Автор: {_employee_label(ticket.employee)}",
+                f"Исполнитель: {assignee.full_name}",
+                f"Открыть заявку: {ticket_link(ticket, staff=True)}",
+            )
+        ),
+    )
+
+
+async def send_assignment(ticket_id: str, assignee_id: str) -> None:
+    """Уведомить нового исполнителя о назначении заявки."""
+    async with SessionFactory() as session:
+        ticket = await _ticket(session, ticket_id)
+        if ticket is None:
+            return
+        assignee_uuid = _as_uuid(assignee_id, "assignee")
+        if assignee_uuid is None:
+            return
+        assignee = await UserRepository(session).get_by_id(assignee_uuid)
+        if assignee is None:
+            logger.warning("notification skipped: assignee %s not found", assignee_id)
+            return
+        settings = await _smtp(session)
+        if settings is None:
+            return
+        await _deliver(settings, assignment_mail(ticket, assignee))
+

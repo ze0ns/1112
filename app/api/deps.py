@@ -24,14 +24,16 @@ from app.core.security import (
     Principal,
     TokenError,
     TokenExpiredError,
-    decode_access_token,
+    decode_token,
 )
+from app.infrastructure.cmdb import CmdbClient
 from app.infrastructure.db.models import Employee, User
 from app.infrastructure.db.session import get_session
 from app.infrastructure.repositories.attachments import AttachmentRepository
 from app.infrastructure.repositories.categories import CategoryRepository
 from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
+from app.infrastructure.repositories.idempotency import MessageIdempotencyRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.phonebook_nodes import PhonebookNodeRepository
@@ -76,14 +78,14 @@ async def get_current_principal(
         raise Unauthorized("Требуется Bearer-токен")
 
     try:
-        token = decode_access_token(credentials.credentials)
+        token = decode_token(credentials.credentials)
     except TokenExpiredError as exc:
         raise Unauthorized("Срок действия сессии истёк, обновите страницу") from exc
     except TokenError as exc:
         raise Unauthorized("Токен недействителен") from exc
 
-    if token.kind == "employee":
-        employee = await session.get(Employee, token.id)
+    if token.principal.kind == "employee":
+        employee = await session.get(Employee, token.principal.id)
         if employee is None:
             raise Unauthorized("Сотрудник не найден в справочнике")
         if not employee.is_active:
@@ -93,11 +95,19 @@ async def get_current_principal(
         await ensure_employee_access(ConfigRepository(session), employee)
         return principal_for_employee(employee)
 
-    account = await session.get(User, token.id)
+    account = await session.get(User, token.principal.id)
     if account is None:
         raise Unauthorized("Учётная запись не найдена")
     if not account.is_active:
         raise Forbidden("Учётная запись отключена")
+    if (
+        account.password_changed_at is not None
+        and token.issued_at < account.password_changed_at
+    ):
+        # Пароль сменили после выдачи токена: украденная копия старой сессии
+        # больше не работает. У заявителей (SSO) локального пароля нет, поэтому
+        # проверка только у ветки ``user``.
+        raise Unauthorized("Пароль изменён — требуется повторный вход")
     return principal_for_user(account)
 
 
@@ -160,6 +170,18 @@ def get_storage() -> LocalFileStorage:
     при записи (в ``save``), а при старте — один раз в lifespan.
     """
     return LocalFileStorage(settings.upload_dir, max_size=settings.max_upload_size)
+
+
+def get_cmdb_client() -> CmdbClient:
+    """Клиент CMDB собирается из настроек на каждый запрос: ``dependency_overrides``
+    в тестах подменяет ровно эту точку, боевой токен перечитывается из `.env`
+    без пересборки приложения.
+    """
+    return CmdbClient(
+        settings.cmdb_base_url,
+        settings.cmdb_service_token,
+        timeout=settings.cmdb_timeout_seconds,
+    )
 
 
 def get_auth_service(session: SessionDep) -> AuthService:
@@ -262,6 +284,7 @@ def get_ticket_messaging(
         LogRepository(session),
         AttachmentRepository(session),
         storage,
+        MessageIdempotencyRepository(session),
     )
 
 
@@ -276,6 +299,7 @@ def get_ticket_workflow(session: SessionDep) -> TicketWorkflowService:
 
 LocalFileStorageDep = Annotated[LocalFileStorage, Depends(get_storage)]
 StorageDep = LocalFileStorageDep
+CmdbClientDep = Annotated[CmdbClient, Depends(get_cmdb_client)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CategoryServiceDep = Annotated[CategoryService, Depends(get_category_service)]
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]

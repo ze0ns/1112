@@ -102,8 +102,8 @@ class TicketWorkflowService:
             raise Forbidden("Закрыть тикет может только его исполнитель")
         if ticket.status is TicketStatus.CLOSED:
             raise Conflict("Тикет уже закрыт")
-        if ticket.status is not TicketStatus.IN_PROGRESS:
-            raise Conflict("Закрыть можно только тикет в работе")
+        if ticket.status not in (TicketStatus.IN_PROGRESS, TicketStatus.WAITING):
+            raise Conflict("Закрыть можно только заявку в работе или ожидающую заявителя")
 
         previous = ticket.status
         ticket.status = TicketStatus.CLOSED
@@ -126,6 +126,36 @@ class TicketWorkflowService:
 
         await self._session.commit()
         logger.info("ticket %s closed by %s", ticket.id, actor.name)
+        return await self._detail(ticket.id)
+
+    async def wait_for_applicant(self, actor: Principal, ticket_id: UUID) -> Ticket:
+        """Отложить заявку: исполнитель ждёт реакции заявителя."""
+        self._require_staff(actor)
+        ticket = await self._locked(ticket_id)
+
+        if not actor.is_admin and ticket.assignee_id != actor.id:
+            raise Forbidden("Отложить заявку может только её исполнитель")
+        if ticket.status is TicketStatus.CLOSED:
+            raise Conflict("Закрытую заявку нельзя отложить")
+        if ticket.status is TicketStatus.WAITING:
+            raise Conflict("Заявка уже ждёт заявителя")
+        if ticket.status is not TicketStatus.IN_PROGRESS:
+            raise Conflict("Отложить можно только заявку в работе")
+
+        previous = ticket.status
+        ticket.status = TicketStatus.WAITING
+
+        await add_log(
+            self._logs,
+            ticket.id,
+            TicketAction.STATUS_CHANGED,
+            actor=actor,
+            text=f"Статус изменён: {previous.value} → {ticket.status.value}",
+            details={"from": previous.value, "to": ticket.status.value},
+        )
+
+        await self._session.commit()
+        logger.info("ticket %s waiting for applicant", ticket.id)
         return await self._detail(ticket.id)
 
     async def list_assignees(self) -> list[User]:

@@ -291,6 +291,28 @@ class TestAssignApi:
         assert response.status_code == 200
         assert response.json()["assignee_id"] == str(other.id)
 
+    async def test_assignment_schedules_notification(
+        self,
+        api_client: AsyncClient,
+        ticket_factory,
+        engineer: User,
+        user_factory,
+        mail_outbox,
+    ) -> None:
+        other = await user_factory(login="notify-target")
+        ticket = await ticket_factory(
+            assignee_id=engineer.id, status=TicketStatus.IN_PROGRESS
+        )
+
+        response = await api_client.post(
+            f"/api/workspace/tickets/{ticket.id}/assign",
+            json={"assignee_id": str(other.id)},
+            headers=auth(engineer),
+        )
+
+        assert response.status_code == 200
+        assert (str(ticket.id), str(other.id)) in mail_outbox.assignment
+
     async def test_extra_fields_are_rejected(
         self,
         api_client: AsyncClient,

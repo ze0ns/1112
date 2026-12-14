@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.deps import get_storage
+from app.api.middleware import IdempotencyMiddleware
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.exceptions import NotFound, register_error_handlers
@@ -42,6 +43,7 @@ PAGES: dict[str, str] = {
     "/workspace/config": "workspace/admin.html",
     "/workspace/phonebook": "workspace/phonebook.html",
     "/workspace/tools/pdf": "workspace/tools-pdf.html",
+    "/my-equipment": "equipment.html",
     "/phonebook": "phonebook.html",
     "/phonebook/print": "phonebook-print.html",
 }
@@ -109,6 +111,11 @@ def create_app() -> FastAPI:
             status_code=500,
             content={"detail": "Внутренняя ошибка сервера, обратитесь в ИТ-отдел"},
         )
+
+    # Idempotency-Key кладётся в request.state для сервисов. Регистрируется
+    # всегда, а не только вместе с CORS: иначе в production (пустой
+    # CORS_ORIGINS) ключ молча теряется.
+    application.add_middleware(IdempotencyMiddleware)
 
     origins = settings.cors_origins_list
     if origins:

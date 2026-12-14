@@ -36,3 +36,12 @@ def schedule_status_changed(
 ) -> None:
     """Смена статуса — заявителю."""
     background_tasks.add_task(jobs.send_status_changed, str(ticket_id), str(old), str(new))
+
+
+def schedule_assignment(
+    background_tasks: BackgroundTasks,
+    ticket_id: UUID,
+    assignee_id: UUID,
+) -> None:
+    """Письмо исполнителю о назначении или смене исполнителя."""
+    background_tasks.add_task(jobs.send_assignment, str(ticket_id), str(assignee_id))

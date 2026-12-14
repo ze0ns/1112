@@ -292,7 +292,12 @@ def mail_outbox(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     point: the E2E test still verifies which notifications were scheduled and
     with which ids.
     """
-    calls: dict[str, list[tuple[str, ...]]] = {"created": [], "message": [], "status": []}
+    calls: dict[str, list[tuple[str, ...]]] = {
+        "created": [],
+        "message": [],
+        "status": [],
+        "assignment": [],
+    }
 
     def _record(kind: str):
         def _inner(*args: str) -> None:
@@ -307,6 +312,7 @@ def mail_outbox(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             send_ticket_created=_record("created"),
             send_message=_record("message"),
             send_status_changed=_record("status"),
+            send_assignment=_record("assignment"),
         ),
     )
     return SimpleNamespace(**calls)

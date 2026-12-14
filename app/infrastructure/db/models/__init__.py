@@ -22,6 +22,7 @@ from app.infrastructure.db.models.enums import (
     TicketStatus,
     UserRole,
 )
+from app.infrastructure.db.models.idempotency import MessageIdempotencyKey
 from app.infrastructure.db.models.log import TicketLog
 from app.infrastructure.db.models.message import TicketMessage
 from app.infrastructure.db.models.phonebook_node import PhonebookNode
@@ -36,6 +37,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "DocumentConversionConfiguration",
     "Employee",
+    "MessageIdempotencyKey",
     "PhonebookNode",
     "PhonebookOrganization",
     "ServiceAccessConfiguration",

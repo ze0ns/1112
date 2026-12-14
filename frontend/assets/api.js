@@ -132,7 +132,11 @@ var Api = (function () {
     }
   }
 
-  function request(path, options) {
+  /*
+   * Низкий уровень: отдаёт статус и заголовки вместе с телом. Нужен условному
+   * GET (ETag/304), где сам статус — часть контракта, а не деталь.
+   */
+  function rawRequest(path, options) {
     var opts = options || {};
     var init = {
       method: opts.method || "GET",
@@ -147,11 +151,13 @@ var Api = (function () {
     }
 
     return window.fetch(BASE + path, init).then(function (response) {
-      if (response.status === 204) {
-        return null;
-      }
+      // 204 и 304 тела не имеют: response.json() на них упал бы.
+      var empty = response.status === 204 || response.status === 304;
       var isJson = (response.headers.get("content-type") || "").indexOf("application/json") >= 0;
-      return (isJson ? response.json() : response.text()).then(function (payload) {
+      var parsed = empty
+        ? Promise.resolve(null)
+        : (isJson ? response.json() : response.text());
+      return parsed.then(function (payload) {
         if (!response.ok) {
           if (isUnauthorized(response.status)) {
             handleUnauthorized();
@@ -163,31 +169,61 @@ var Api = (function () {
             response.headers
           );
         }
-        return payload;
+        return { status: response.status, headers: response.headers, payload: payload };
       });
     }, function (networkError) {
       throw new ApiError("Нет связи с сервером: " + networkError.message, 0, null);
     });
   }
 
-  function jsonStringify(body, method) {
+  function request(path, options) {
+    return rawRequest(path, options).then(function (result) {
+      return result.payload;
+    });
+  }
+
+  /*
+   * Условный GET карточки: шлём If-None-Match и на 304 не получаем тела.
+   * Ответ всегда {notModified, etag, data}; ETag берётся из заголовка и на 200,
+   * и на 304 — иначе следующий опрос ушёл бы с устаревшей меткой.
+   */
+  function getConditional(path, etag) {
+    var headers = {};
+    if (etag) {
+      headers["If-None-Match"] = etag;
+    }
+    return rawRequest(path, { headers: headers }).then(function (result) {
+      var notModified = result.status === 304;
+      return {
+        notModified: notModified,
+        etag: result.headers.get("etag") || etag || null,
+        data: notModified ? null : result.payload
+      };
+    });
+  }
+
+  function jsonStringify(body, method, headers) {
+    var merged = { "Content-Type": "application/json" };
+    Object.keys(headers || {}).forEach(function (name) {
+      merged[name] = headers[name];
+    });
     return {
       method: method || "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: merged,
       body: JSON.stringify(body)
     };
   }
 
-  function postJson(path, body) {
-    return request(path, jsonStringify(body));
+  function postJson(path, body, headers) {
+    return request(path, jsonStringify(body, "POST", headers));
   }
 
-  function putJson(path, body) {
-    return request(path, jsonStringify(body, "PUT"));
+  function putJson(path, body, headers) {
+    return request(path, jsonStringify(body, "PUT", headers));
   }
 
-  function patchJson(path, body) {
-    return request(path, jsonStringify(body, "PATCH"));
+  function patchJson(path, body, headers) {
+    return request(path, jsonStringify(body, "PATCH", headers));
   }
 
   function deleteJson(path) {
@@ -207,7 +243,7 @@ var Api = (function () {
     });
   }
 
-  function postMultipart(path, fields, file, fieldName) {
+  function postMultipart(path, fields, file, fieldName, headers) {
     var form = new FormData();
     Object.keys(fields).forEach(function (key) {
       form.append(key, fields[key] == null ? "" : String(fields[key]));
@@ -218,7 +254,83 @@ var Api = (function () {
       form.append(fieldName || "attachment", file, file.name);
     }
     // Content-Type не ставим вручную: boundary подставляет браузер.
-    return request(path, { method: "POST", body: form });
+    return request(path, { method: "POST", body: form, headers: headers || {} });
+  }
+
+  /*
+   * Черновики форм живут только в браузере: сервер о них не знает. Ключ всегда
+   * содержит id принципала — на общей машине черновики разных учёток не
+   * смешиваются, а без сессии ключа не существует вовсе.
+   */
+  function draftKey(scope, principalId, ticketId) {
+    if (!principalId) {
+      return null;
+    }
+    var key = "helpdesk.draft." + scope + "." + principalId;
+    return ticketId ? key + "." + ticketId : key;
+  }
+
+  function readDraft(key) {
+    if (!key) {
+      return null;
+    }
+    try {
+      var raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeDraft(key, value) {
+    if (!key) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      /* приватный режим или переполнение: черновик не критичен */
+    }
+  }
+
+  function clearDraft(key) {
+    if (!key) {
+      return;
+    }
+    try {
+      window.localStorage.removeItem(key);
+    } catch (e) {
+      /* нечего очищать */
+    }
+  }
+
+  /* Отложенное сохранение: keystroke не должен писать в localStorage каждый раз. */
+  function debounce(fn, delay) {
+    var timer = null;
+    return function () {
+      var args = arguments;
+      var self = this;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        fn.apply(self, args);
+      }, delay);
+    };
+  }
+
+  /*
+   * Ключ идемпотентности: один на попытку отправки. Повторный запрос с тем же
+   * ключом сервер не превращает во второе сообщение.
+   */
+  function idempotencyKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    // Небезопасный контекст (http без localhost): UUID v4 из Math.random.
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (char) {
+      var random = (Math.random() * 16) | 0;
+      var value = char === "x" ? random : (random & 0x3) | 0x8;
+      return value.toString(16);
+    });
   }
 
   /* Скачивание с авторизацией: fetch -> blob -> временная ссылка. */
@@ -318,12 +430,19 @@ var Api = (function () {
     clearToken: clearToken,
     describeDetail: describeDetail,
     get: function (path) { return request(path); },
+    getConditional: getConditional,
     postJson: postJson,
     putJson: putJson,
     patchJson: patchJson,
     deleteJson: deleteJson,
     postForm: postForm,
     postMultipart: postMultipart,
+    draftKey: draftKey,
+    readDraft: readDraft,
+    writeDraft: writeDraft,
+    clearDraft: clearDraft,
+    debounce: debounce,
+    idempotencyKey: idempotencyKey,
     downloadBlob: downloadBlob,
     saveBlob: saveBlob,
     validateFile: validateFile,

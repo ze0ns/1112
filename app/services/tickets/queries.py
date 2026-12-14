@@ -66,6 +66,10 @@ class TicketQueryService:
             raise NotFound("Тикет не найден")
         return ticket
 
+    async def get_status(self, ticket_id: UUID) -> TicketStatus | None:
+        """Прежний статус для письма о смене состояния (без загрузки карточки)."""
+        return await self._tickets.get_status(ticket_id)
+
     async def get_ticket(self, actor: Principal, ticket_id: UUID) -> Ticket:
         """Карточка с учётом прав: заявитель — только своя, staff — любая.
 

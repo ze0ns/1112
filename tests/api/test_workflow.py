@@ -27,6 +27,7 @@ from app.infrastructure.db.models import (
     User,
 )
 from app.infrastructure.repositories.attachments import AttachmentRepository
+from app.infrastructure.repositories.idempotency import MessageIdempotencyRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.tickets import TicketRepository
@@ -54,6 +55,7 @@ def messaging(session: AsyncSession, storage) -> TicketMessageService:
         LogRepository(session),
         AttachmentRepository(session),
         storage,
+        MessageIdempotencyRepository(session),
     )
 
 

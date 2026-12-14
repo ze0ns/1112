@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Моё оборудование — Helpdesk 1112.ptgs.ru</title>
+<!--
+  Tailwind подключается локально: интерфейс полностью самодостаточен и
+  покрывается строгим CSP nginx (script-src 'self').
+-->
+<script src="/assets/vendor/tailwind.js"></script>
+<link rel="icon" href="data:,">
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen" data-page="helpdesk-equipment">
+<header class="bg-slate-900 text-slate-50">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="text-lg font-semibold">Моё оборудование</h1>
+    <p class="text-sm text-slate-300">данные из CMDB</p>
+    <div class="ml-auto flex items-center gap-3 text-sm">
+      <span id="who" class="text-slate-200"></span>
+      <a href="/" class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">← К заявкам</a>
+      <button id="refresh" type="button"
+              class="px-3 py-1 rounded bg-slate-700 hover:bg-slate-600">Обновить</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+  <div id="gate" class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4">
+    <h2 class="font-semibold text-amber-900">Нужен доменный вход</h2>
+    <p id="gate-error" class="text-sm text-amber-800 mt-1"></p>
+    <a href="/" class="mt-3 inline-block px-3 py-1.5 rounded bg-slate-800 text-white">
+      Вернуться на страницу заявок
+    </a>
+    <button id="gate-retry" type="button"
+            class="mt-3 ml-2 px-3 py-1.5 rounded bg-amber-700 text-white hover:bg-amber-800">
+      Повторить вход в домене
+    </button>
+  </div>
+
+  <p id="notice" role="status" aria-live="polite" class="hidden text-sm"></p>
+
+  <section id="equipment" class="hidden bg-white rounded-lg shadow p-4 space-y-3">
+    <div class="flex flex-wrap items-center gap-3">
+      <h2 class="font-semibold">Оборудование, закреплённое за вами</h2>
+      <span id="count" class="text-sm text-slate-500"></span>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left text-slate-500 border-b border-slate-200">
+            <th class="py-2 pr-4 font-medium">Наименование</th>
+            <th class="py-2 pr-4 font-medium">Тип</th>
+            <th class="py-2 pr-4 font-medium">Статус</th>
+            <th class="py-2 pr-4 font-medium">Инв. номер</th>
+            <th class="py-2 pr-4 font-medium">Расположение</th>
+            <th class="py-2 pr-4 font-medium">IP</th>
+          </tr>
+        </thead>
+        <tbody id="equipment-rows"></tbody>
+      </table>
+    </div>
+    <p id="equipment-empty" class="hidden text-sm text-slate-500">
+      За вашей учётной записью в CMDB оборудование не числится.
+    </p>
+    <p class="text-xs text-slate-400">
+      Источник: CMDB (cmdb.ptgs.ru). Если оборудование фактически выдано, но здесь не
+      отображается — сообщите в ИТ-отдел: в CMDB оно должно быть привязано к вашей
+      учётной записи.
+    </p>
+  </section>
+</main>
+
+<footer class="max-w-5xl mx-auto px-4 pb-8 text-xs text-slate-500">
+  Страница показывает единицы оборудования, закреплённые за вами в CMDB по формальной
+  привязке к сотруднику.
+</footer>
+
+<script src="/assets/api.js"></script>
+<script src="/assets/auth.js"></script>
+<script src="/assets/equipment.js"></script>
+</body>
+</html>

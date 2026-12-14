@@ -257,6 +257,121 @@ class TestTokens:
         assert unknown.json() == wrong.json()
 
 
+class TestLoginLockout:
+    """HTTP-контракт защиты от подбора: 401 → 429 с Retry-After."""
+
+    async def test_repeated_failures_lock_the_account(
+        self,
+        client: AsyncClient,
+        user_factory,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "login_max_attempts", 3)
+        user = await user_factory(login="lockout", hashed_password=hash_password(PASSWORD))
+        login = user.login  # до expire_all: ленинная загрузка атрибутов здесь невозможна
+
+        for _ in range(3):
+            resp = await client.post(
+                "/api/auth/login", data={"username": login, "password": "wrong-pass"}
+            )
+            assert resp.status_code == 401
+
+        # Общая сессия тестов держит строку в identity map; в production каждый
+        # запрос читает учётку свежей — имитируем это принудительным истечением.
+        session.expire_all()
+
+        locked = await client.post(
+            "/api/auth/login", data={"username": login, "password": PASSWORD}
+        )
+        assert locked.status_code == 429
+        assert int(locked.headers["retry-after"]) > 0
+        assert locked.json()["detail"]
+
+    async def test_unknown_login_does_not_lock_anything(
+        self, client: AsyncClient, user_factory
+    ) -> None:
+        user = await user_factory(login="lockout2", hashed_password=hash_password(PASSWORD))
+
+        ghost = await client.post(
+            "/api/auth/login", data={"username": "ghost-login", "password": "whatever"}
+        )
+        assert ghost.status_code == 401
+
+        ok = await client.post(
+            "/api/auth/login", data={"username": user.login, "password": PASSWORD}
+        )
+        assert ok.status_code == 200
+
+
+class TestPasswordChangeInvalidatesSessions:
+    """Смена пароля гасит уже выданные JWT: ``iat`` < ``password_changed_at`` → 401."""
+
+    async def _old_token(self, user: User) -> str:
+        """Токен, выпущенный час назад (как если бы его украли до смены пароля)."""
+        now = datetime.now(UTC)
+        claims = {
+            "sub": str(user.id),
+            "kind": "user",
+            "role": user.role.value,
+            "name": user.full_name,
+            "iat": now - timedelta(hours=1),
+            "exp": now + timedelta(hours=1),
+            "iss": JWT_ISSUER,
+        }
+        return jwt.encode(claims, settings.jwt_secret, algorithm=JWT_ALGORITHM)
+
+    async def test_old_token_rejected_after_password_change(
+        self,
+        client: AsyncClient,
+        user_factory,
+        session: AsyncSession,
+    ) -> None:
+        admin = await user_factory(
+            login="pw-admin", role=UserRole.ADMIN, hashed_password=hash_password(PASSWORD)
+        )
+        admin_headers = auth(create_access_token(principal_for_user(admin)))
+        target = await user_factory(login="pw-eng", hashed_password=hash_password(PASSWORD))
+        stale = await self._old_token(target)
+
+        # До смены пароля старый токен работает.
+        assert (await client.get("/api/auth/me", headers=auth(stale))).status_code == 200
+
+        change = await client.patch(
+            f"/api/admin/users/{target.id}",
+            json={"password": "brand-new-password-42"},
+            headers=admin_headers,
+        )
+        assert change.status_code == 200
+
+        # Общая сессия тестов держит строку в identity map — истцаем её,
+        # как в production, где каждый запрос получает новую сессию.
+        session.expire_all()
+
+        rejected = await client.get("/api/auth/me", headers=auth(stale))
+        assert rejected.status_code == 401
+        assert rejected.json()["detail"]
+
+        # Повторный вход с новым паролем выдаёт рабочую сессию.
+        relogin = await client.post(
+            "/api/auth/login", data={"username": target.login, "password": "brand-new-password-42"}
+        )
+        assert relogin.status_code == 200
+        fresh = auth(relogin.json()["access_token"])
+        assert (await client.get("/api/auth/me", headers=fresh)).status_code == 200
+
+    async def test_password_never_changed_keeps_token_working(
+        self, client: AsyncClient, user_factory
+    ) -> None:
+        # Обратная совместимость: у записей без password_changed_at (созданных
+        # до внедрения функции) токены продолжают жить до истечения exp.
+        target = await user_factory(login="pw-legacy", hashed_password=hash_password(PASSWORD))
+        legacy = await self._old_token(target)
+
+        resp = await client.get("/api/auth/me", headers=auth(legacy))
+        assert resp.status_code == 200
+
+
 class TestSsoTrust:
     @pytest.fixture
     def proxy_secret(self, monkeypatch: pytest.MonkeyPatch) -> str:

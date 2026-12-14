@@ -64,6 +64,27 @@ class Principal:
         return self.kind == "user" and self.role == "admin"
 
 
+@dataclass(frozen=True, slots=True)
+class DecodedToken:
+    """Verified token plus its ``iat``: нужен, чтобы сверять выдачу с моментом
+    смены пароля (``users.password_changed_at``) и гасить старые сессии."""
+
+    principal: Principal
+    issued_at: datetime
+
+
+def password_change_timestamp() -> datetime:
+    """Момент смены пароля, усечённый до секунды.
+
+    JWT хранит ``iat`` с точностью до секунды. Без усечения токен, выданный
+    в ту же секунду после смены пароля, получил бы ``iat`` строго меньше
+    точного ``password_changed_at`` и тут же был бы признан устаревшим —
+    легитимный вход отбрасывался бы. Усечение даёт честную толерантность в
+    одну секунду; токены, выпущенные раньше, отсекаются как положено.
+    """
+    return datetime.now(UTC).replace(microsecond=0)
+
+
 def hash_password(plain_password: str) -> str:
     return _pwd_context.hash(plain_password)
 
@@ -96,8 +117,8 @@ def create_access_token(principal: Principal, *, expires_minutes: int | None = N
     return token if isinstance(token, str) else token.decode("ascii")
 
 
-def decode_access_token(token: str) -> Principal:
-    """Verify signature, expiry, issuer and claims; return the ``Principal``."""
+def decode_token(token: str) -> DecodedToken:
+    """Verify signature, expiry, issuer and claims; return principal and ``iat``."""
     if not token:
         raise TokenError("token is empty")
 
@@ -129,4 +150,11 @@ def decode_access_token(token: str) -> Principal:
     except (ValueError, TypeError) as exc:
         raise TokenError("token subject is not a UUID") from exc
 
-    return Principal(id=subject, kind=kind, role=role, name=name)  # type: ignore[arg-type]
+    issued_at = datetime.fromtimestamp(int(claims["iat"]), tz=UTC)
+    principal = Principal(id=subject, kind=kind, role=role, name=name)  # type: ignore[arg-type]
+    return DecodedToken(principal=principal, issued_at=issued_at)
+
+
+def decode_access_token(token: str) -> Principal:
+    """Verify a token and return only its ``Principal`` (backward-compatible API)."""
+    return decode_token(token).principal

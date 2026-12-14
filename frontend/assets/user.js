@@ -26,10 +26,19 @@ var HelpdeskUser = (function () {
     page: 1,
     status: "",
     selected: null,
+    // Последняя отрисованная карточка: на 304 тело не приходит, а состояние
+    // (в том числе признак «опрашивать ли дальше») нужно сохранить.
+    ticket: null,
+    // ETag открытой карточки: опрос шлёт If-None-Match и на 304 не перерисовывает.
+    detailEtag: null,
     tick: 0,
     pollTimer: null,
     busy: false,
-    detailTab: "ticket"
+    detailTab: "ticket",
+    // Ключ идемпотентности черновика ответа: живёт до успешной отправки,
+    // чтобы ретрай после таймаута не создал дубль. Смена тикета — новый ключ.
+    replyKey: null,
+    replyKeyTicket: null
   };
 
   function el(id) {
@@ -85,7 +94,12 @@ var HelpdeskUser = (function () {
     }, 6000);
   }
 
-  var STATUS_LABELS = { new: "Новая", in_progress: "В работе", closed: "Закрыта" };
+  var STATUS_LABELS = {
+    new: "Новая",
+    in_progress: "В работе",
+    waiting: "Ждёт вашего ответа",
+    closed: "Закрыта"
+  };
 
   function statusLabel(status) {
     return STATUS_LABELS[status] || status;
@@ -97,6 +111,9 @@ var HelpdeskUser = (function () {
     }
     if (status === "in_progress") {
       return "bg-blue-100 text-blue-800";
+    }
+    if (status === "waiting") {
+      return "bg-orange-100 text-orange-800";
     }
     return "bg-amber-100 text-amber-800";
   }
@@ -395,15 +412,19 @@ var HelpdeskUser = (function () {
 
     // Заявитель может писать всегда: сообщение по закрытой заявке возвращает
     // её в работу (правило сервиса сообщений), поэтому кнопка не блокируется.
-    var hint = ticket.status === "closed"
-      ? "Заявка закрыта. Новое сообщение вернёт её в работу."
-      : "";
+    var hint = "";
+    if (ticket.status === "closed") {
+      hint = "Заявка закрыта. Новое сообщение вернёт её в работу.";
+    } else if (ticket.status === "waiting") {
+      hint = "ИТ-отдел ждёт вашего ответа: сообщение вернёт заявку в работу.";
+    }
     el("reply-hint").textContent = hint;
     show(el("reply-hint"), Boolean(hint));
     show(el("actions-hint"), false);
   }
 
   function renderDetail(ticket) {
+    state.ticket = ticket || null;
     show(el("detail-placeholder"), !ticket);
     show(el("detail-body"), Boolean(ticket));
     if (!ticket) {
@@ -429,13 +450,22 @@ var HelpdeskUser = (function () {
   }
 
   function fetchDetail(ticketId) {
-    return Api.get("/tickets/" + encodeURIComponent(ticketId)).then(function (ticket) {
+    // Условный GET: неизменившаяся карточка приходит как 304 без тела.
+    return Api.getConditional(
+      "/tickets/" + encodeURIComponent(ticketId),
+      state.selected === ticketId ? state.detailEtag : null
+    ).then(function (result) {
       if (state.selected !== ticketId) {
         return null;
       }
-      renderDetail(ticket);
-      syncPolling(ticket);
-      return ticket;
+      state.detailEtag = result.etag;
+      if (result.notModified) {
+        syncPolling(state.ticket);
+        return state.ticket;
+      }
+      renderDetail(result.data);
+      syncPolling(result.data);
+      return result.data;
     });
   }
 
@@ -468,6 +498,7 @@ var HelpdeskUser = (function () {
         // ссылку из адресной строки.
         if (error.status === 404 || error.status === 403) {
           state.selected = null;
+          state.detailEtag = null;
           renderDetail(null);
           updateTicketUrl(null);
         }
@@ -479,6 +510,8 @@ var HelpdeskUser = (function () {
   function openTicket(ticketId) {
     if (state.selected !== ticketId) {
       state.detailTab = "ticket";
+      // Метка прежней карточки не годится для новой заявки.
+      state.detailEtag = null;
     }
     state.selected = ticketId;
     updateTicketUrl(ticketId);
@@ -488,6 +521,7 @@ var HelpdeskUser = (function () {
       stopPolling();
       if (error.status === 403 || error.status === 404) {
         state.selected = null;
+        state.detailEtag = null;
         renderDetail(null);
         updateTicketUrl(null);
       }
@@ -580,6 +614,7 @@ var HelpdeskUser = (function () {
       notice("Заявка отправлена, ИТ-отдел уведомлён.", null);
       state.selected = ticket.id;
       state.detailTab = "ticket";
+      state.detailEtag = null;
       renderDetail(ticket);
       syncPolling(ticket);
       return loadTickets();
@@ -616,17 +651,34 @@ var HelpdeskUser = (function () {
     el("reply-hint").textContent = "Отправляем…";
     show(el("reply-hint"), true);
 
+    // Ключ идемпотентности: один на попытку отправки. Не сбрасываем до
+    // успеха — повторный клик или ретрай после таймаута уйдёт с тем же
+    // ключом, и сервер вернёт уже созданное сообщение вместо дубля.
+    if (!state.replyKey || state.replyKeyTicket !== state.selected) {
+      state.replyKey = Api.idempotencyKey();
+      state.replyKeyTicket = state.selected;
+    }
+    var idempotency = { "Idempotency-Key": state.replyKey };
+
     // С файлом — multipart, без файла — прежний JSON: контракт сервера оба принимает.
     var request = file
       ? Api.postMultipart(
           "/tickets/" + encodeURIComponent(state.selected) + "/messages",
           { body: body },
-          file
+          file,
+          undefined,
+          idempotency
         )
-      : Api.postJson("/tickets/" + encodeURIComponent(state.selected) + "/messages", { body: body });
+      : Api.postJson(
+          "/tickets/" + encodeURIComponent(state.selected) + "/messages",
+          { body: body },
+          idempotency
+        );
 
     return request
       .then(function () {
+        state.replyKey = null;
+        state.replyKeyTicket = null;
         state.busy = false;
         el("reply-body").value = "";
         clearReplyFile();
@@ -888,6 +940,7 @@ var HelpdeskUser = (function () {
       } else {
         state.me = null;
         state.selected = null;
+        state.detailEtag = null;
         stopPolling();
         updateTicketUrl(null);
       }

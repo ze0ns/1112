@@ -1,0 +1,43 @@
+/* Печать справочников: общие и постраничные правила.
+ * Подключается вместо inline <style>-блоков (требование CSP style-src 'self').
+ * Правила, специфичные для страницы печати, скоупнуты по #document, чтобы не
+ * задевать карточки публичного и рабочего справочника.
+ */
+
+/* Печатная форма (phonebook-print.html): раздел (организация) → группы по
+   отделам, сотрудники — строки таблицы. На бумаге печатается только #document;
+   шапка экрана, кнопки и ссылки не печатаются. */
+#document table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#document th:nth-child(1) { width: 30%; }
+#document th:nth-child(2) { width: 30%; }
+#document th:nth-child(3) { width: 25%; }
+#document th:nth-child(4) { width: 15%; }
+#document td { overflow-wrap: anywhere; }
+
+@media print {
+  /* Общие правила для всех страниц справочника. */
+  .no-print { display: none !important; }
+  body { background: #fff !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  a { color: inherit !important; text-decoration: none !important; }
+
+  /* Публичный справочник (phonebook.html): печатается только правая колонка —
+     шапка раздела и карточки. */
+  #page-grid { display: block !important; }
+  #org-header { break-inside: avoid; border-color: #cbd5e1 !important; }
+  .person-card { break-inside: avoid; border-color: #cbd5e1 !important; box-shadow: none !important; }
+  .group-block { break-inside: avoid-page; }
+
+  /* Печатная форма: заголовки таблицы повторяются на каждой странице,
+     строка сотрудника не разрывается между страницами. */
+  .print-section > h2 { break-after: avoid; }
+  #document th, #document td { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 12px; text-align: left; }
+  #document tr { break-inside: avoid; }
+  #document thead { display: table-header-group; }
+  #document .dept-row td { background: #f1f5f9 !important; font-weight: 600; }
+
+  /* Справочник в рабочем пространстве (workspace/phonebook.html). */
+  #phonebook-panel { box-shadow: none !important; padding: 0 !important; }
+  .phonebook-section { break-inside: avoid; }
+  .phonebook-card { break-inside: avoid; border-color: #cbd5e1 !important; }
+}

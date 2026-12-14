@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import String, true
+from datetime import datetime
+
+from sqlalchemy import DateTime, String, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.db.base import Base
@@ -25,3 +27,15 @@ class User(UUIDPrimaryKeyMixin, Base):
     email: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(pg_enum(UserRole, "user_role"), nullable=False)
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True, server_default=true())
+
+    #: Защита от подбора пароля: счётчик неудачных входов и момент временной
+    #: блокировки учётной записи. Сбрасывается успешным входом.
+    failed_attempts: Mapped[int] = mapped_column(
+        nullable=False, default=0, server_default=text("0")
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    #: Момент последней смены пароля (усечён до секунды — см.
+    #: ``security.password_change_timestamp``). JWT с ``iat`` раньше этого
+    #: момента считается устаревшим: смена пароля гасит все выданные сессии.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

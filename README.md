@@ -86,8 +86,7 @@ cp .env.example .env
 python -c "import secrets; print(secrets.token_hex(32))"
 python -c "import secrets; print(secrets.token_hex(32))"
 
-# Пароль администратора для первого запуска (минимум 10 символов).
-# ADMIN_LOGIN=odmin, ADMIN_PASSWORD=...
+# seed-admin интерактивно спросит логин и пароль администратора (ввод скрыт).
 
 docker compose up -d db
 
@@ -116,7 +115,7 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 ## Docker Compose
 
 ```bash
-# .env должен содержать JWT_SECRET, APP_SECRET_KEY и ADMIN_PASSWORD.
+# .env должен содержать JWT_SECRET и APP_SECRET_KEY.
 docker compose up -d --build
 
 # Миграции и первый администратор выполняются внутри контейнера.
@@ -143,11 +142,15 @@ docker compose run --rm app python -m app.cli seed-admin
 | `APP_SECRET_KEY` | ключ Fernet для паролей AD/SMTP, минимум 16 символов |
 | `UPLOAD_DIR` | каталог вложений, по умолчанию `var/uploads` |
 | `MAX_UPLOAD_SIZE` | лимит файла в байтах, по умолчанию 10 МиБ |
+| `LOGIN_MAX_ATTEMPTS` | неудачных попыток входа до временной блокировки, по умолчанию 5 |
+| `LOGIN_LOCKOUT_MINUTES` | длительность блокировки в минутах, по умолчанию 15 |
 | `FRONTEND_DIR` | каталог страниц, по умолчанию `frontend` |
 | `SSO_HEADER` | заголовок с доменным логином, по умолчанию `X-Remote-User` |
 | `SSO_SHARED_SECRET` | общий секрет с Nginx; пусто — проверка заголовка выключена (в production SSO отвечает 403) |
+| `CMDB_BASE_URL` | базовый URL CMDB для страницы «Моё оборудование», по умолчанию `https://cmdb.ptgs.ru` |
+| `CMDB_SERVICE_TOKEN` | сервисный JWT CMDB (scope `ci:read`); пусто — эндпоинт `/api/me/equipment` отвечает 502 |
+| `CMDB_TIMEOUT_SECONDS` | таймаут запросов к CMDB, по умолчанию 10 |
 | `CORS_ORIGINS` | список origin через запятую; пусто — CORS выключен |
-| `ADMIN_LOGIN` / `ADMIN_PASSWORD` | учётка для `seed-admin` |
 
 `APP_SECRET_KEY` нельзя менять на лету: зашифрованные пароли AD/SMTP станут
 нечитаемыми, их придётся ввести заново в админ-панели.
@@ -157,7 +160,7 @@ docker compose run --rm app python -m app.cli seed-admin
 ```bash
 .venv/bin/alembic upgrade head          # применить
 .venv/bin/alembic check                 # проверить, что модели и схема совпадают
-.venv/bin/python -m app.cli seed-admin  # идемпотентно
+.venv/bin/python -m app.cli seed-admin  # идемпотентно; спросит логин и пароль
 .venv/bin/python -m app.cli seed-admin --force  # сменить пароль существующего
 ```
 

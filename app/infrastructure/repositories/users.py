@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import PageParams
@@ -27,6 +28,32 @@ class UserRepository:
 
     async def get_by_login(self, login: str) -> User | None:
         return await self._session.scalar(select(User).where(User.login == normalize_login(login)))
+
+    async def increment_failed_attempts(self, user_id: UUID) -> int:
+        """Атомарно увеличивает счётчик неудачных входов и возвращает новый.
+
+        ``UPDATE ... RETURNING`` — параллельные попытки подбора не теряют
+        инкремент (в отличие от записи через ORM-объект).
+        """
+        attempts = await self._session.scalar(
+            update(User)
+            .where(User.id == user_id)
+            .values(failed_attempts=User.failed_attempts + 1)
+            .returning(User.failed_attempts)
+        )
+        return int(attempts or 0)
+
+    async def lock_until(self, user_id: UUID, until: datetime) -> None:
+        """Временно блокирует учётную запись до указанного момента."""
+        await self._session.execute(
+            update(User).where(User.id == user_id).values(locked_until=until)
+        )
+
+    async def reset_login_failures(self, user_id: UUID) -> None:
+        """Успешный вход: обнулить счётчик и снять блокировку."""
+        await self._session.execute(
+            update(User).where(User.id == user_id).values(failed_attempts=0, locked_until=None)
+        )
 
     async def list_active_staff(self) -> list[User]:
         """Активные локальные учётные записи — кандидаты в исполнители."""

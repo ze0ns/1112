@@ -13,10 +13,16 @@ class UserRole(StrEnum):
 
 
 class TicketStatus(StrEnum):
-    """Ticket lifecycle state."""
+    """Ticket lifecycle state.
+
+    ``WAITING`` — исполнитель ответил и ждёт реакции заявителя: заявка остаётся
+    за ним, но не считается активной работой. Ответ заявителя возвращает её в
+    ``IN_PROGRESS``, закрыть можно и из ``WAITING``.
+    """
 
     NEW = "new"
     IN_PROGRESS = "in_progress"
+    WAITING = "waiting"
     CLOSED = "closed"
 
 

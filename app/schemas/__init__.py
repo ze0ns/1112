@@ -38,6 +38,7 @@ from app.schemas.employee import (
     EmployeeUpdate,
     PhonebookEntry,
 )
+from app.schemas.equipment import EquipmentItem
 from app.schemas.message import MessageCreate, MessageRead
 from app.schemas.phonebook import (
     NO_DEPARTMENT_NAME,
@@ -77,6 +78,7 @@ __all__ = [
     "EmployeeRead",
     "EmployeeShort",
     "EmployeeUpdate",
+    "EquipmentItem",
     "ErrorResponse",
     "LDAPConfigRead",
     "LDAPConfigUpdate",

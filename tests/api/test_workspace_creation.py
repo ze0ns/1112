@@ -124,6 +124,7 @@ async def test_pool_shows_new_ticket_with_initiator(
     engineer_headers: dict[str, str],
     employee_factory,
     category_factory,
+    mail_outbox,
 ) -> None:
     initiator = await employee_factory(username="ws-pool", first_name="Олег", last_name="Крылов")
     category = await category_factory(name="WS: пул")

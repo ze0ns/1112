@@ -5,12 +5,24 @@ Wants=postgresql.service
 
 [Service]
 Type=simple
-User=root
+User=helpdesk
+Group=helpdesk
 WorkingDirectory=/srv/1112
 EnvironmentFile=/srv/1112/.env
 ExecStart=/srv/1112/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=3
+
+# Песочница: приложению не нужны root-привилегии и запись вне var/.
+# ProtectSystem=strict делает всю ФС read-only, ReadWritePaths возвращает
+# запись только для каталога рантайм-данных (вложения, результаты PDF-конвертера).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadWritePaths=/srv/1112/var
 
 [Install]
 WantedBy=multi-user.target

@@ -34,11 +34,17 @@ var Workspace = (function () {
     // Последняя отрисованная карточка: нужна, чтобы вернуть кнопки после
     // действия, не дожидаясь следующего опроса.
     ticket: null,
+    // ETag открытой карточки: опрос шлёт If-None-Match и на 304 не перерисовывает.
+    detailEtag: null,
     tick: 0,
     timer: null,
     busy: false,
     assignees: null,
-    detailTab: "ticket"
+    detailTab: "ticket",
+    // Ключ идемпотентности ответа: живёт до успешной отправки, смена
+    // тикета — новый ключ (иначе сервер ответит 409 «ключ другой заявки»).
+    replyKey: null,
+    replyKeyTicket: null
   };
 
   function el(id) {
@@ -93,7 +99,12 @@ var Workspace = (function () {
     }, 5000);
   }
 
-  var STATUS_LABELS = { new: "Новая", in_progress: "В работе", closed: "Закрыта" };
+  var STATUS_LABELS = {
+    new: "Новая",
+    in_progress: "В работе",
+    waiting: "Ждёт заявителя",
+    closed: "Закрыта"
+  };
 
   function statusLabel(status) {
     return STATUS_LABELS[status] || status;
@@ -105,6 +116,11 @@ var Workspace = (function () {
     }
     if (status === "in_progress") {
       return "bg-blue-100 text-blue-800";
+    }
+    if (status === "waiting") {
+      // Отличается и от «новой» (amber), и от «в работе» (blue): заявка висит
+      // на заявителе, а не на ИТ-отделе.
+      return "bg-orange-100 text-orange-800";
     }
     return "bg-amber-100 text-amber-800";
   }
@@ -165,6 +181,15 @@ var Workspace = (function () {
   }
 
   function canClose(ticket) {
+    if (!ticket || (ticket.status !== "in_progress" && ticket.status !== "waiting")) {
+      return false;
+    }
+    return isAdmin() || ticket.assignee_id === state.me.id;
+  }
+
+  /* Отложить = «я ответил и жду заявителя». Заявка остаётся за исполнителем,
+     поэтому кнопка видна только ему (или администратору) и только в работе. */
+  function canWait(ticket) {
     if (!ticket || ticket.status !== "in_progress") {
       return false;
     }
@@ -178,7 +203,8 @@ var Workspace = (function () {
     if (isAdmin()) {
       return true;
     }
-    return ticket.assignee_id === state.me.id && ticket.status === "in_progress";
+    return ticket.assignee_id === state.me.id &&
+      (ticket.status === "in_progress" || ticket.status === "waiting");
   }
 
   function canAssign(ticket) {
@@ -242,12 +268,33 @@ var Workspace = (function () {
     return "Закрыть может исполнитель заявки или администратор.";
   }
 
+  function waitHint(ticket) {
+    if (!ticket) {
+      return "";
+    }
+    if (canWait(ticket)) {
+      return "";
+    }
+    if (ticket.status === "waiting") {
+      return "Заявка уже ждёт заявителя: её вернёт в работу его сообщение.";
+    }
+    if (ticket.status === "closed") {
+      return "Закрытую заявку отложить нельзя.";
+    }
+    if (ticket.status === "new") {
+      return "Сначала возьмите заявку в работу.";
+    }
+    return "Отложить может исполнитель заявки или администратор.";
+  }
+
   function answerHint(ticket) {
     if (!ticket) {
       return "";
     }
     if (canAnswer(ticket)) {
-      return "";
+      return ticket.status === "waiting"
+        ? "Заявка ждёт заявителя: уточнение можно отправить, статус не изменится."
+        : "";
     }
     if (ticket.status === "closed") {
       return "Ответ по закрытой заявке не принимается: заявка снова в работе после сообщения заявителя.";
@@ -311,7 +358,7 @@ var Workspace = (function () {
   function readFiltersUrl() {
     var params = new URLSearchParams(window.location.search);
     var status = params.get("status") || "";
-    state.status = ["new", "in_progress", "closed"].indexOf(status) >= 0 ? status : "";
+    state.status = ["new", "in_progress", "waiting", "closed"].indexOf(status) >= 0 ? status : "";
     state.onlyMine = params.get("mine") === "true";
     state.onlyUnassigned = params.get("unassigned") === "true";
     if (state.onlyMine && state.onlyUnassigned) {
@@ -601,11 +648,15 @@ var Workspace = (function () {
   function applyActionState(ticket) {
     var take = el("take");
     var close = el("close");
+    var wait = el("wait");
     var reply = el("reply-submit");
     var hours = el("close-hours");
 
     take.disabled = !canTake(ticket) || state.busy;
     close.disabled = !canClose(ticket) || state.busy;
+    if (wait) {
+      wait.disabled = !canWait(ticket) || state.busy;
+    }
     if (hours) {
       // Часы теперь в диалоге закрытия; прежнее значение подставляем, чтобы
       // при переоткрытии исполнитель видел его и мог поправить. Пока диалог
@@ -622,7 +673,7 @@ var Workspace = (function () {
     el("reply-body").disabled = !canAnswer(ticket);
     reply.disabled = !canAnswer(ticket) || state.busy;
 
-    var hints = [takeHint(ticket), closeHint(ticket)].filter(function (text) {
+    var hints = [takeHint(ticket), closeHint(ticket), waitHint(ticket)].filter(function (text) {
       return text;
     });
     var actionsHint = hints.join(" ");
@@ -703,6 +754,7 @@ var Workspace = (function () {
       { assignee_id: assigneeId }
     ).then(function (ticket) {
       state.selected = ticket.id;
+      state.detailEtag = null;
       renderDetail(ticket);
       syncPolling(ticket);
       notice("Заявка передана исполнителю", null);
@@ -897,6 +949,7 @@ var Workspace = (function () {
       // ищет созданную заявку в пуле (как уже делает портал заявителя).
       state.selected = ticket.id;
       state.detailTab = "ticket";
+      state.detailEtag = null;
       renderDetail(ticket);
       syncPolling(ticket);
       updateTicketUrl(ticket.id);
@@ -912,13 +965,23 @@ var Workspace = (function () {
   }
 
   function fetchDetail(ticketId) {
-    return Api.get("/workspace/tickets/" + encodeURIComponent(ticketId)).then(function (ticket) {
+    // Условный GET: если карточка не менялась, сервер отвечает 304 без тела,
+    // и мы не перерисовываем ни переписку, ни поля формы.
+    return Api.getConditional(
+      "/workspace/tickets/" + encodeURIComponent(ticketId),
+      state.selected === ticketId ? state.detailEtag : null
+    ).then(function (result) {
       if (state.selected !== ticketId) {
         return null;
       }
-      renderDetail(ticket);
-      syncPolling(ticket);
-      return ticket;
+      state.detailEtag = result.etag;
+      if (result.notModified) {
+        syncPolling(state.ticket);
+        return state.ticket;
+      }
+      renderDetail(result.data);
+      syncPolling(result.data);
+      return result.data;
     });
   }
 
@@ -1021,6 +1084,7 @@ var Workspace = (function () {
       // Удалённая заявка: закрываем карточку и убираем мёртвую ссылку.
       if (error.status === 404 || error.status === 403) {
         state.selected = null;
+        state.detailEtag = null;
         renderDetail(null);
         updateTicketUrl(null);
       }
@@ -1032,6 +1096,9 @@ var Workspace = (function () {
       // Другая заявка открывается на первом разделе, а не там, где остался
       // предыдущий тикет.
       state.detailTab = "ticket";
+      // Метка прежней карточки не годится: иначе первый запрос ушёл бы с чужим
+      // If-None-Match и мог получить 304 вместо тела.
+      state.detailEtag = null;
     }
     state.selected = ticketId;
     updateTicketUrl(ticketId);
@@ -1040,6 +1107,7 @@ var Workspace = (function () {
       stopPolling();
       if (error.status === 403 || error.status === 404) {
         state.selected = null;
+        state.detailEtag = null;
         renderDetail(null);
         updateTicketUrl(null);
       }
@@ -1081,7 +1149,7 @@ var Workspace = (function () {
   /* -- действия --------------------------------------------------------- */
   function runAction(promise, successText) {
     state.busy = true;
-    ["take", "close", "close-hours", "reply-submit", "assign"].forEach(function (id) {
+    ["take", "close", "wait", "close-hours", "reply-submit", "assign"].forEach(function (id) {
       var node = el(id);
       if (node) {
         node.disabled = true;
@@ -1089,6 +1157,8 @@ var Workspace = (function () {
     });
     return promise.then(function (ticket) {
       state.selected = ticket.id;
+      // Ответ на мутацию не несёт ETag: следующий опрос обязан получить тело.
+      state.detailEtag = null;
       renderDetail(ticket);
       // Закрытая заявка больше не опрашивается, даже если список не догрузится.
       syncPolling(ticket);
@@ -1114,6 +1184,17 @@ var Workspace = (function () {
     return runAction(
       Api.postJson("/workspace/tickets/" + encodeURIComponent(state.selected) + "/take", {}),
       "Заявка взята в работу"
+    );
+  }
+
+  /* -- ожидание заявителя -------------------------------------------------- */
+  function waitTicket() {
+    if (!state.selected) {
+      return Promise.resolve(null);
+    }
+    return runAction(
+      Api.postJson("/workspace/tickets/" + encodeURIComponent(state.selected) + "/waiting", {}),
+      "Заявка отмечена как ожидающая заявителя"
     );
   }
 
@@ -1190,13 +1271,22 @@ var Workspace = (function () {
     var button = el("reply-submit");
     button.disabled = true;
     var path = "/workspace/tickets/" + encodeURIComponent(ticketId) + "/messages";
+    // Ключ идемпотентности: один на попытку отправки, живёт до успеха —
+    // ретрай после таймаута вернёт то же сообщение вместо дубля.
+    if (!state.replyKey || state.replyKeyTicket !== ticketId) {
+      state.replyKey = Api.idempotencyKey();
+      state.replyKeyTicket = ticketId;
+    }
+    var idempotency = { "Idempotency-Key": state.replyKey };
     // С файлом — multipart, без файла — прежний JSON: сервер принимает оба.
     var request = file
-      ? Api.postMultipart(path, { body: body }, file)
-      : Api.postJson(path, { body: body });
+      ? Api.postMultipart(path, { body: body }, file, undefined, idempotency)
+      : Api.postJson(path, { body: body }, idempotency);
 
     return request
       .then(function () {
+        state.replyKey = null;
+        state.replyKeyTicket = null;
         el("reply-body").value = "";
         clearReplyFile();
         notice("Ответ отправлен заявителю", null);
@@ -1277,6 +1367,7 @@ var Workspace = (function () {
     stopPolling();
     state.me = null;
     state.selected = null;
+    state.detailEtag = null;
     updateTicketUrl(null);
     renderDetail(null);
     var list = el("ticket-list");
@@ -1417,6 +1508,7 @@ var Workspace = (function () {
       window.location.assign("/workspace/login");
     });
     el("take").addEventListener("click", takeTicket);
+    el("wait").addEventListener("click", waitTicket);
     el("close").addEventListener("click", openCloseDialog);
     el("close-form").addEventListener("submit", function (event) {
       event.preventDefault();
@@ -1559,9 +1651,11 @@ var Workspace = (function () {
     LIST_EVERY_TICKS: LIST_EVERY_TICKS,
     canTake: canTake,
     canClose: canClose,
+    canWait: canWait,
     canAnswer: canAnswer,
     takeHint: takeHint,
     closeHint: closeHint,
+    waitHint: waitHint,
     answerHint: answerHint,
     statusLabel: statusLabel,
     state: function () {

@@ -13,7 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, status
 from pydantic import ValidationError
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, Response
 
 from app.api.deps import (
     EmployeeDep,
@@ -23,6 +23,7 @@ from app.api.deps import (
     TicketMessagingDep,
     TicketQueriesDep,
 )
+from app.api.etag import conditional_json
 from app.api.form_helpers import (
     CategoryId,
     FormFields,
@@ -88,13 +89,21 @@ async def list_my_tickets(
     )
 
 
-@router.get("/{ticket_id}", response_model=TicketDetail, summary="Карточка своей заявки")
+@router.get(
+    "/{ticket_id}",
+    response_model=TicketDetail,
+    summary="Карточка своей заявки",
+    responses={304: {"description": "Карточка не изменилась: совпал If-None-Match"}},
+)
 async def get_ticket(
     ticket_id: UUID,
+    request: Request,
     principal: EmployeeDep,
     queries: TicketQueriesDep,
-) -> Ticket:
-    return await queries.get_my(ticket_id, principal.id)
+) -> Response:
+    """Карточка с ETag: опрос раз в 5 секунд отдаёт 304, если ничего не менялось."""
+    ticket = await queries.get_my(ticket_id, principal.id)
+    return conditional_json(request, TicketDetail.model_validate(ticket).model_dump(mode="json"))
 
 
 @router.post(
@@ -104,7 +113,9 @@ async def get_ticket(
     summary="Сообщение заявителя (реанимирует закрытую заявку)",
     description=(
         "Тело — JSON `{\"body\": \"...\"}` либо multipart-форма с полями `body` и "
-        "необязательным `attachment` (один файл, лимит и типы как при создании заявки)."
+        "необязательным `attachment` (один файл, лимит и типы как при создании заявки). "
+        "Заголовок `Idempotency-Key` (UUID на попытку отправки) защищает от дублей "
+        "при ретраях: повтор с тем же ключом отдаёт уже созданное сообщение."
     ),
 )
 async def add_ticket_message(
@@ -115,8 +126,13 @@ async def add_ticket_message(
     messaging: TicketMessagingDep,
 ) -> MessageRead:
     data, attachment = await message_payload(request)
-    message = await messaging.add_employee_message(principal, ticket_id, data, attachment)
-    notifications.schedule_message(background_tasks, ticket_id, message.id)
+    key = getattr(request.state, "idempotency_key", None)
+    message = await messaging.find_duplicate(principal, ticket_id, key)
+    if message is None:
+        message = await messaging.add_employee_message(
+            principal, ticket_id, data, attachment, idempotency_key=key
+        )
+        notifications.schedule_message(background_tasks, ticket_id, message.id)
     return MessageRead.model_validate(message)
 
 

@@ -4,31 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Телефонный справочник — форма для печати</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/assets/vendor/tailwind.js"></script>
   <link rel="icon" href="data:,">
-  <style>
-    /* Форма для печати: раздел (организация) → группы по отделам, сотрудники
-       — строки таблицы. На бумаге печатается только #document; шапка экрана,
-       кнопки и ссылки не печатаются. Заголовки таблицы повторяются на каждой
-       странице, строка сотрудника не разрывается между страницами. */
-    #document table { width: 100%; table-layout: fixed; border-collapse: collapse; }
-    #document th:nth-child(1) { width: 30%; }
-    #document th:nth-child(2) { width: 30%; }
-    #document th:nth-child(3) { width: 25%; }
-    #document th:nth-child(4) { width: 15%; }
-    #document td { overflow-wrap: anywhere; }
-    @media print {
-      .no-print { display: none !important; }
-      body { background: #fff !important; }
-      main { max-width: none !important; padding: 0 !important; }
-      .print-section > h2 { break-after: avoid; }
-      th, td { border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 12px; text-align: left; }
-      tr { break-inside: avoid; }
-      thead { display: table-header-group; }
-      .dept-row td { background: #f1f5f9 !important; font-weight: 600; }
-      a { color: inherit !important; text-decoration: none !important; }
-    }
-  </style>
+  <link rel="stylesheet" href="/assets/print.css">
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900" data-page="helpdesk-phonebook-print">
 <header class="bg-slate-900 text-slate-50 no-print">
@@ -58,114 +36,6 @@
 </main>
 
 <script src="/assets/api.js"></script>
-<script>
-(function () {
-  "use strict";
-
-  function el(id) {
-    return document.getElementById(id);
-  }
-
-  function tag(name, className, text) {
-    var node = document.createElement(name);
-    if (className) {
-      node.className = className;
-    }
-    if (text !== undefined && text !== null) {
-      node.textContent = text;
-    }
-    return node;
-  }
-
-  /* «Фамилия Имя Отчество» — как на карточках публичного справочника. */
-  function fullName(entry) {
-    return [entry.last_name, entry.first_name, entry.middle_name].filter(Boolean).join(" ");
-  }
-
-  /* Телефон для печати: добавочный; при его отсутствии — мобильный. */
-  function phoneValue(entry) {
-    return entry.phone || entry.mobile_phone || "";
-  }
-
-  function renderSection(page) {
-    var section = tag("section", "print-section");
-    section.appendChild(tag("h2", "text-xl font-semibold mb-1", page.header.organization));
-
-    var contacts = [];
-    if (page.header.phone) contacts.push("Тел.: " + page.header.phone);
-    if (page.header.email) contacts.push(page.header.email);
-    if (page.header.site) contacts.push(page.header.site);
-    if (page.header.address) contacts.push(page.header.address);
-    if (contacts.length) {
-      section.appendChild(tag("p", "text-sm text-slate-600 mb-2", contacts.join(" · ")));
-    }
-
-    var table = tag("table");
-    var headRow = tag("tr");
-    ["ФИО", "Должность", "Адрес эл.почты", "Телефон"].forEach(function (title) {
-      headRow.appendChild(tag("th", "border border-slate-300 bg-slate-100 px-2 py-1 text-left text-sm", title));
-    });
-    var head = tag("thead");
-    head.appendChild(headRow);
-    table.appendChild(head);
-
-    var body = tag("tbody");
-    page.groups.forEach(function (group) {
-      if (group.department) {
-        var deptRow = tag("tr", "dept-row");
-        deptRow.appendChild(tag("td", "border border-slate-300 px-2 py-1 font-semibold", group.department));
-        body.appendChild(deptRow);
-      }
-      group.entries.forEach(function (entry) {
-        var row = tag("tr");
-        [fullName(entry), entry.position || "", entry.email || "", phoneValue(entry)].forEach(function (value) {
-          row.appendChild(tag("td", "border border-slate-300 px-2 py-1 text-sm", value));
-        });
-        body.appendChild(row);
-      });
-    });
-    table.appendChild(body);
-    section.appendChild(table);
-    return section;
-  }
-
-  function fail(error) {
-    var box = el("error");
-    box.textContent = (error && error.message) ? error.message : "Не удалось загрузить справочник";
-    box.classList.remove("hidden");
-    el("loading").classList.add("hidden");
-  }
-
-  async function loadAll() {
-    var sections;
-    try {
-      sections = await Api.get("/phonebook/sections");
-    } catch (error) {
-      fail(error);
-      return;
-    }
-    var documentBox = el("document");
-    documentBox.textContent = "";
-    for (var i = 0; i < sections.length; i++) {
-      /* organization: null — раздел «Без организации», пустая строка в URL. */
-      var key = sections[i].organization === null ? "" : sections[i].organization;
-      try {
-        var page = await Api.get("/phonebook/page?organization=" + encodeURIComponent(key));
-        documentBox.appendChild(renderSection(page));
-      } catch (error) {
-        fail(error);
-        return;
-      }
-    }
-    el("loading").classList.add("hidden");
-  }
-
-  el("print").addEventListener("click", function () {
-    window.print();
-  });
-
-  loadAll();
-})();
-</script>
+<script src="/assets/phonebook-print.js"></script>
 </body>
 </html>

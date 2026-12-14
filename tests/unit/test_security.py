@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -19,7 +20,9 @@ from app.core.security import (
     TokenExpiredError,
     create_access_token,
     decode_access_token,
+    decode_token,
     hash_password,
+    password_change_timestamp,
     verify_password,
 )
 
@@ -52,6 +55,21 @@ class TestTokens:
     def test_roundtrip_restores_principal(self) -> None:
         principal = make_principal()
         assert decode_access_token(create_access_token(principal)) == principal
+
+    def test_decode_token_carries_issued_at(self) -> None:
+        principal = make_principal()
+        decoded = decode_token(create_access_token(principal))
+        assert decoded.principal == principal
+        # iat хранится в JWT с точностью до секунды; отклонение меньше секунды.
+        assert abs(decoded.issued_at - datetime.now(UTC)) < timedelta(seconds=1)
+        assert decoded.issued_at.tzinfo is not None
+
+    def test_password_change_timestamp_is_truncated_to_second(self) -> None:
+        # Усечение нужно, чтобы токен, выданный в ту же секунду после смены
+        # пароля, не отбрасывался как устаревший (iat в JWT — целые секунды).
+        stamp = password_change_timestamp()
+        assert stamp.microsecond == 0
+        assert abs(stamp - datetime.now(UTC)) < timedelta(seconds=1)
 
     def test_employee_principal_roundtrip(self) -> None:
         principal = make_principal(kind="employee", role="employee")

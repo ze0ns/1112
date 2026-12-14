@@ -331,6 +331,22 @@ class TestUserUpdate:
         assert updated.hashed_password != old_hash
         assert verify_password("another-long-pass", updated.hashed_password)
         assert not verify_password(PASSWORD, updated.hashed_password)
+        # Момент смены должен быть зафиксирован: по нему deps отклоняет
+        # токены, выданные до смены пароля.
+        assert updated.password_changed_at is not None
+        assert updated.password_changed_at.microsecond == 0
+
+    async def test_update_without_password_keeps_change_timestamp(
+        self, users_service: UserService, user_factory
+    ) -> None:
+        admin = await user_factory(login="odmin", role=UserRole.ADMIN)
+        target = await user_factory(login="eng", hashed_password=hash_password(PASSWORD))
+
+        updated = await users_service.update(
+            actor(admin), target.id, UserUpdate(full_name="Новое ФИО")
+        )
+
+        assert updated.password_changed_at is None
 
     async def test_unknown_user_is_404(self, users_service: UserService, user_factory) -> None:
         admin = await user_factory(login="odmin", role=UserRole.ADMIN)
@@ -467,6 +483,7 @@ class TestSetPassword:
         updated = await users_service.set_password(user.id, "brand-new-password")
 
         assert verify_password("brand-new-password", updated.hashed_password)
+        assert updated.password_changed_at is not None
         assert commits["count"] == 1
 
     @pytest.mark.parametrize("password", ["", "short", "x" * 9])

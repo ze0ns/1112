@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from pydantic import Field, field_validator
@@ -61,8 +62,20 @@ class Settings(BaseSettings):
     #: в минутах; 0 — расписание отключено (кнопка админа продолжает работать).
     ad_sync_interval_minutes: int = Field(default=60, ge=0)
 
-    admin_login: str = "odmin"
-    admin_password: str = ""
+    #: Защита локального входа от подбора пароля: после стольких неудачных
+    #: попыток подряд учётная запись временно блокируется (счётчик сбрасывается
+    #: успешным входом).
+    login_max_attempts: int = Field(default=5, ge=1)
+
+    #: Длительность временной блокировки учётной записи, в минутах.
+    login_lockout_minutes: int = Field(default=15, ge=1)
+
+    #: Интеграция с CMDB (cmdb.ptgs.ru): страница «Моё оборудование» заявителя.
+    #: Запрос уходит сервисным токеном (scope ``ci:read``) от имени helpdesk'а;
+    #: без токена функция отключена и отвечает 503, остальной портал жив.
+    cmdb_base_url: str = "https://cmdb.ptgs.ru"
+    cmdb_service_token: str | None = None
+    cmdb_timeout_seconds: float = Field(default=10.0, gt=0)
 
     @field_validator("sso_shared_secret", mode="before")
     @classmethod
@@ -78,3 +91,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+# In the test suite the developer's .env must not decide whether SSO is guarded
+# or OpenAPI is hidden: tests set up their own state and patch production
+# switches explicitly.  In a running application this block is skipped.
+if "pytest" in sys.modules:
+    settings.environment = "development"
+    settings.sso_shared_secret = None
+

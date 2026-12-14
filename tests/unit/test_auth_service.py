@@ -7,17 +7,18 @@
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.crypto import encrypt_secret
-from app.core.exceptions import Forbidden, IntegrationError, Unauthorized
+from app.core.exceptions import Forbidden, IntegrationError, RateLimited, Unauthorized
 from app.core.security import decode_access_token, hash_password
-from app.infrastructure.db.models import ADConfiguration, Employee, UserRole
+from app.infrastructure.db.models import ADConfiguration, Employee, User, UserRole
 from app.infrastructure.ldap.client import LDAPUser
 from app.infrastructure.repositories.configs import ConfigRepository
 from app.infrastructure.repositories.employees import EmployeeRepository
@@ -181,6 +182,116 @@ class TestLocalLogin:
         await service.authenticate_local("eng7", GOOD_PASSWORD)
 
         assert ldap.clients_created == 0 and ldap.calls == []
+
+
+class TestLoginBruteForce:
+    """Защита локального входа от подбора пароля: счётчик, блокировка, сброс.
+
+    Инкремент идёт атомарным UPDATE в обход identity map, а фикстура session
+    создаётся с ``expire_on_commit=False`` — там, где тест меняет состояние
+    учётки напрямую или смешивает неудачные и успешные попытки в одной сессии,
+    объект перезагружается (``refresh``/``expire_all``): в production каждый
+    запрос получает новую сессию и читает строку свежей.
+    """
+
+    async def _attempts(self, session: AsyncSession, user_id: Any) -> int:
+        return int(
+            await session.scalar(select(User.failed_attempts).where(User.id == user_id)) or 0
+        )
+
+    async def _locked_until(self, session: AsyncSession, user_id: Any) -> datetime | None:
+        return await session.scalar(select(User.locked_until).where(User.id == user_id))
+
+    async def test_wrong_password_counts_without_lock(
+        self, service: AuthService, user_factory, session: AsyncSession
+    ) -> None:
+        user = await user_factory(login="brute1", hashed_password=hash_password(GOOD_PASSWORD))
+
+        with pytest.raises(Unauthorized):
+            await service.authenticate_local("brute1", "wrong-password")
+
+        assert await self._attempts(session, user.id) == 1
+        assert await self._locked_until(session, user.id) is None
+
+    async def test_threshold_locks_the_account(
+        self, service: AuthService, user_factory, session: AsyncSession, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(settings, "login_max_attempts", 3)
+        user = await user_factory(login="brute2", hashed_password=hash_password(GOOD_PASSWORD))
+
+        for _ in range(3):
+            with pytest.raises(Unauthorized):
+                await service.authenticate_local("brute2", "wrong-password")
+
+        locked = await self._locked_until(session, user.id)
+        assert locked is not None and locked > datetime.now(UTC)
+
+    async def test_locked_account_is_429_even_with_correct_password(
+        self, service: AuthService, user_factory, session: AsyncSession, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(settings, "login_max_attempts", 2)
+        await user_factory(login="brute3", hashed_password=hash_password(GOOD_PASSWORD))
+
+        for _ in range(2):
+            with pytest.raises(Unauthorized):
+                await service.authenticate_local("brute3", "wrong-password")
+        session.expire_all()
+
+        with pytest.raises(RateLimited) as caught:
+            await service.authenticate_local("brute3", GOOD_PASSWORD)
+
+        assert caught.value.status_code == 429
+        assert int(caught.value.headers["Retry-After"]) > 0
+
+    async def test_expired_lock_allows_login_and_resets_counter(
+        self, service: AuthService, user_factory, session: AsyncSession
+    ) -> None:
+        user = await user_factory(login="brute4", hashed_password=hash_password(GOOD_PASSWORD))
+        await session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(failed_attempts=9, locked_until=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.refresh(user)
+
+        result = await service.authenticate_local("brute4", GOOD_PASSWORD)
+
+        assert result is user
+        assert await self._attempts(session, user.id) == 0
+        assert await self._locked_until(session, user.id) is None
+
+    async def test_expired_lock_relocks_on_next_failure(
+        self, service: AuthService, user_factory, session: AsyncSession
+    ) -> None:
+        user = await user_factory(login="brute5", hashed_password=hash_password(GOOD_PASSWORD))
+        await session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(failed_attempts=9, locked_until=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await session.refresh(user)
+
+        with pytest.raises(Unauthorized):
+            await service.authenticate_local("brute5", "wrong-password")
+
+        locked = await self._locked_until(session, user.id)
+        assert locked is not None and locked > datetime.now(UTC)
+
+    async def test_successful_login_resets_the_counter(
+        self, service: AuthService, user_factory, session: AsyncSession
+    ) -> None:
+        user = await user_factory(login="brute6", hashed_password=hash_password(GOOD_PASSWORD))
+
+        for _ in range(2):
+            with pytest.raises(Unauthorized):
+                await service.authenticate_local("brute6", "wrong-password")
+        assert await self._attempts(session, user.id) == 2
+        session.expire_all()
+
+        assert await service.authenticate_local("brute6", GOOD_PASSWORD) is user
+
+        assert await self._attempts(session, user.id) == 0
+        assert await self._locked_until(session, user.id) is None
 
 
 class TestSSO:

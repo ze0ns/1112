@@ -1,8 +1,10 @@
 """Переписка в тикете: сообщение и необязательное вложение к нему.
 
 Сообщение — единственная причина, по которой закрытый тикет возвращается в
-работу, и делает это только заявитель. Инженер обязан сначала взять тикет,
-иначе он пишет в «мёртвую» заявку, а статус при этом не меняется самовольно.
+работу, и делает это только заявитель. Отложенная заявка (``waiting``) оживает
+тем же сообщением, но без записи ``REOPENED``: это ожидаемое продолжение.
+Инженер обязан сначала взять тикет, иначе он пишет в «мёртвую» заявку, а статус
+при этом не меняется самовольно.
 
 Строка тикета блокируется ``FOR UPDATE``: иначе параллельные «закрыть» и
 «ответить» породили бы ``in_progress`` тикет с выставленным ``closed_at``.
@@ -18,12 +20,14 @@ import contextlib
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import Conflict, Forbidden, NotFound
 from app.core.logging import get_logger
 from app.core.security import Principal
 from app.infrastructure.db.models import (
+    MessageIdempotencyKey,
     Ticket,
     TicketAction,
     TicketAttachment,
@@ -31,6 +35,7 @@ from app.infrastructure.db.models import (
     TicketStatus,
 )
 from app.infrastructure.repositories.attachments import AttachmentRepository
+from app.infrastructure.repositories.idempotency import MessageIdempotencyRepository
 from app.infrastructure.repositories.logs import LogRepository
 from app.infrastructure.repositories.messages import MessageRepository
 from app.infrastructure.repositories.tickets import TicketRepository
@@ -51,6 +56,7 @@ class TicketMessageService:
         logs: LogRepository,
         attachments: AttachmentRepository,
         storage: LocalFileStorage,
+        idempotency: MessageIdempotencyRepository,
     ) -> None:
         self._session = session
         self._tickets = tickets
@@ -58,6 +64,7 @@ class TicketMessageService:
         self._logs = logs
         self._attachments = attachments
         self._storage = storage
+        self._idempotency = idempotency
 
     async def add_employee_message(
         self,
@@ -65,16 +72,30 @@ class TicketMessageService:
         ticket_id: UUID,
         data: MessageCreate,
         attachment: UploadSource | None = None,
+        idempotency_key: str | None = None,
     ) -> TicketMessage:
-        """Ответ заявителя. Закрытый тикет при этом реанимируется."""
+        """Ответ заявителя. Закрытый тикет реанимируется, отложенный оживает.
+
+        ``waiting`` означает «ждём ответа заявителя», поэтому его сообщение —
+        ожидаемое продолжение, а не реанимация: статус возвращается в работу
+        без записи ``REOPENED``.
+        """
         ticket = await self._locked(ticket_id)
         if ticket.employee_id != actor.id:
             raise NotFound("Тикет не найден")
 
         reopened = ticket.status is TicketStatus.CLOSED
+        resumed = ticket.status is TicketStatus.WAITING
         if reopened:
             ticket.status = TicketStatus.IN_PROGRESS
             ticket.closed_at = None
+        elif resumed:
+            # closed_at не трогаем: заявка не закрывалась, она ждала ответа.
+            ticket.status = TicketStatus.IN_PROGRESS
+
+        details: dict[str, Any] = {"reopened": reopened}
+        if resumed:
+            details["resumed"] = True
 
         return await self._post(
             ticket,
@@ -82,8 +103,10 @@ class TicketMessageService:
             actor=actor,
             attachment=attachment,
             reopened=reopened,
+            resumed=resumed,
             text=f"Сообщение заявителя: {actor.name}",
-            details={"reopened": reopened},
+            details=details,
+            idempotency_key=idempotency_key,
         )
 
     async def add_user_message(
@@ -92,6 +115,7 @@ class TicketMessageService:
         ticket_id: UUID,
         data: MessageCreate,
         attachment: UploadSource | None = None,
+        idempotency_key: str | None = None,
     ) -> TicketMessage:
         """Ответ инженера или администратора. Статус не трогает."""
         ticket = await self._locked(ticket_id)
@@ -105,7 +129,24 @@ class TicketMessageService:
             reopened=False,
             text=f"Ответ исполнителя: {actor.name}",
             details=None,
+            idempotency_key=idempotency_key,
         )
+
+    async def find_duplicate(
+        self, actor: Principal, ticket_id: UUID, idempotency_key: str | None
+    ) -> TicketMessage | None:
+        """Повтор с тем же ``Idempotency-Key``: уже созданное сообщение или ``None``.
+
+        Ключ привязан к принципалу, поэтому возврат чужого сообщения невозможен:
+        найти запись с чужим ключом нельзя в принципе. Маршрут использует это,
+        чтобы не планировать повторное уведомление о том же сообщении.
+        """
+        if not idempotency_key:
+            return None
+        row = await self._idempotency.find(actor.kind, actor.id, idempotency_key)
+        if row is None or row.ticket_id != ticket_id or row.message_id is None:
+            return None
+        return await self._messages.get_loaded(row.message_id)
 
     # -- служебное -------------------------------------------------------
     async def _post(
@@ -118,16 +159,36 @@ class TicketMessageService:
         reopened: bool,
         text: str,
         details: dict[str, Any] | None,
+        resumed: bool = False,
+        idempotency_key: str | None = None,
     ) -> TicketMessage:
         """Сообщение, вложение и аудит одной транзакцией.
 
         ``message_id`` генерируется заранее: он имя каталога под файлом, как и
-        ``ticket_id`` при создании заявки.
+        ``ticket_id`` при создании заявки. Запись ключа идемпотентности —
+        первая операция записи: гонка двух ретраев с одним ключом разрешается
+        уникальным ограничением до того, как сообщение будет создано.
         """
         author_employee_id, author_user_id = actor_columns(actor)
         message_id = uuid4()
         subdir = f"{ATTACHMENT_SUBDIR}/{ticket.id}/messages/{message_id}"
         stored: StoredFile | None = None
+
+        # Ключ идемпотентности: сначала дешёвая проверка повтора (до любых
+        # записей), запись строки — после создания сообщения (``message_id`` —
+        # её внешний ключ). Проигравший гонку откатывает транзакцию целиком.
+        key_row: MessageIdempotencyKey | None = None
+        if idempotency_key is not None:
+            key_row = await self._idempotency.find(actor.kind, actor.id, idempotency_key)
+            if key_row is not None:
+                if key_row.ticket_id != ticket.id:
+                    raise Conflict("Ключ идемпотентности уже использован для другой заявки")
+                if key_row.message_id is not None:
+                    existing = await self._messages.get_loaded(key_row.message_id)
+                    if existing is not None:
+                        # Повтор с тем же ключом: отдаём уже созданное сообщение.
+                        return existing
+                # else: сообщение удалено (``SET NULL``) — строку переиспользуем.
 
         try:
             if attachment is not None:
@@ -170,6 +231,22 @@ class TicketMessageService:
                         "to": TicketStatus.IN_PROGRESS.value,
                     },
                 )
+            if resumed:
+                # Ожидаемый ответ заявителя: это смена статуса, а не реанимация.
+                await add_log(
+                    self._logs,
+                    ticket.id,
+                    TicketAction.STATUS_CHANGED,
+                    actor=actor,
+                    text=(
+                        f"Статус изменён: {TicketStatus.WAITING.value} → "
+                        f"{TicketStatus.IN_PROGRESS.value}"
+                    ),
+                    details={
+                        "from": TicketStatus.WAITING.value,
+                        "to": TicketStatus.IN_PROGRESS.value,
+                    },
+                )
             await add_log(
                 self._logs,
                 ticket.id,
@@ -192,6 +269,32 @@ class TicketMessageService:
                     },
                 )
 
+            if idempotency_key is not None:
+                # Уникальность ``(принципал, ключ)`` — последний рубеж от гонки:
+                # проигравший получает IntegrityError и откатывает всё.
+                try:
+                    if key_row is None:
+                        await self._idempotency.purge_expired()
+                        self._session.add(
+                            MessageIdempotencyKey(
+                                principal_kind=actor.kind,
+                                principal_id=actor.id,
+                                idempotency_key=idempotency_key,
+                                ticket_id=ticket.id,
+                                message_id=message_id,
+                            )
+                        )
+                    else:
+                        key_row.message_id = message_id
+                    await self._session.flush()
+                except IntegrityError:
+                    await self._abort(stored, subdir)
+                    winner = await self._resolve_race(actor, ticket.id, idempotency_key)
+                    if winner is not None:
+                        # Параллельный ретрай закоммитил первым: отдаём его сообщение.
+                        return winner
+                    raise Conflict("Не удалось отправить сообщение, повторите попытку") from None
+
             await self._session.commit()
         except BaseException:
             await self._abort(stored, subdir)
@@ -203,14 +306,24 @@ class TicketMessageService:
         posted = await self._messages.get_loaded(created.id, refresh=True)
         assert posted is not None  # pragma: no cover - только что создан
         logger.info(
-            "ticket %s message %s by %s (attachment=%s, reopened=%s)",
+            "ticket %s message %s by %s (attachment=%s, reopened=%s, resumed=%s)",
             ticket.id,
             posted.id,
             actor.name,
             stored is not None,
             reopened,
+            resumed,
         )
         return posted
+
+    async def _resolve_race(
+        self, actor: Principal, ticket_id: UUID, key: str
+    ) -> TicketMessage | None:
+        """После проигранной гонки: сообщение победителя или ``None``."""
+        row = await self._idempotency.find(actor.kind, actor.id, key)
+        if row is None or row.ticket_id != ticket_id or row.message_id is None:
+            return None
+        return await self._messages.get_loaded(row.message_id)
 
     async def _abort(self, stored: StoredFile | None, subdir: str) -> None:
         """Откатить транзакцию и стереть файл, который успел появиться на диске."""

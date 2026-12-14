@@ -9,12 +9,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import Forbidden, Unauthorized
+from app.core.exceptions import Forbidden, RateLimited, Unauthorized
 from app.core.security import Principal, create_access_token, verify_password
 from app.infrastructure.db.models import Employee, User
 from app.infrastructure.ldap.client import LDAPClient, LDAPConfigData
@@ -26,6 +26,9 @@ from app.services.service_access import ensure_employee_access
 from app.services.settings import load_ldap_data
 
 INVALID_CREDENTIALS = "Неверный логин или пароль"
+LOGIN_LOCKED_DETAIL = (
+    "Слишком много неудачных попыток входа — учётная запись временно заблокирована"
+)
 
 
 def principal_for_employee(employee: Employee) -> Principal:
@@ -68,11 +71,41 @@ class AuthService:
             # Тот же ответ, что и при неверном пароле: перечисление логинов запрещено.
             raise Unauthorized(INVALID_CREDENTIALS)
 
+        now = datetime.now(UTC)
+        if user.locked_until is not None and user.locked_until > now:
+            # Учётка заблокирована: не тратим bcrypt и не даём подсказок,
+            # какой был бы пароль.
+            raise RateLimited(
+                LOGIN_LOCKED_DETAIL,
+                headers={
+                    "Retry-After": str(max(1, int((user.locked_until - now).total_seconds())))
+                },
+            )
+
         if not verify_password(password or "", user.hashed_password):
+            await self._register_login_failure(user)
             raise Unauthorized(INVALID_CREDENTIALS)
+
         if not user.is_active:
             raise Forbidden("Учётная запись отключена")
+
+        if user.failed_attempts or user.locked_until is not None:
+            await self._users.reset_login_failures(user.id)
+            await self._session.commit()
         return user
+
+    async def _register_login_failure(self, user: User) -> None:
+        """Учесть неудачную попытку; после порога — временная блокировка.
+
+        Коммит выполняется до ``raise``: счётчик должен пережить откат
+        транзакции запроса с 401, иначе блокировка никогда не сработает
+        (``get_session`` сам не коммитит). Инкремент атомарен на стороне БД.
+        """
+        attempts = await self._users.increment_failed_attempts(user.id)
+        if attempts >= settings.login_max_attempts:
+            locked_until = datetime.now(UTC) + timedelta(minutes=settings.login_lockout_minutes)
+            await self._users.lock_until(user.id, locked_until)
+        await self._session.commit()
 
     # -- SSO заявителя ---------------------------------------------------
     async def resolve_sso(self, username: str) -> Employee:

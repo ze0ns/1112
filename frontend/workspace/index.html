@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Helpdesk — рабочее место</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<script src="/assets/vendor/tailwind.js"></script>
 <link rel="icon" href="data:,">
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900" data-workspace-page="pool" data-token-key="helpdesk_staff_token">
@@ -44,6 +44,8 @@
                 class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Новые</button>
         <button type="button" data-tab="in_progress"
                 class="tab px-3 py-1.5 rounded text-sm border border-slate-300">В работе</button>
+        <button type="button" data-tab="waiting"
+                class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Ждут заявителя</button>
         <button type="button" data-tab="closed"
                 class="tab px-3 py-1.5 rounded text-sm border border-slate-300">Закрытые</button>
       </div>
@@ -179,6 +181,11 @@
               <button id="take" type="button"
                       class="px-3 py-1.5 rounded bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
                 Взять в работу
+              </button>
+              <!-- Отложить: исполнитель ответил и ждёт реакции заявителя. -->
+              <button id="wait" type="button"
+                      class="px-3 py-1.5 rounded bg-orange-600 text-white hover:bg-orange-700 disabled:opacity-50">
+                Ждёт заявителя
               </button>
               <button id="close" type="button"
                       class="px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-50">

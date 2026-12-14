@@ -92,9 +92,29 @@ class TicketRepository:
         )
 
     async def get_detail(self, ticket_id: UUID) -> Ticket | None:
+        """Карточка целиком, всегда из базы.
+
+        ``populate_existing`` обязателен: если тикет уже лежит в identity map
+        с загруженными коллекциями (например, карточку читали до записи нового
+        сообщения), обычный ``selectinload`` их не перезаписывает — ответ ушёл
+        бы без только что добавленного сообщения, а ETag совпал бы с прежним и
+        клиент получил бы 304 вместо обновления.
+        """
         return await self._session.scalar(
-            select(Ticket).where(Ticket.id == ticket_id).options(*DETAIL_LOADERS)
+            select(Ticket)
+            .where(Ticket.id == ticket_id)
+            .options(*DETAIL_LOADERS)
+            .execution_options(populate_existing=True)
         )
+
+    async def get_status(self, ticket_id: UUID) -> TicketStatus | None:
+        """Только статус, без связей и истории.
+
+        Нужно маршруту закрытия: письмо заявителю обязано назвать прежний
+        статус честно (``in_progress`` или ``waiting``), а перечитывать ради
+        этого всю карточку незачем.
+        """
+        return await self._session.scalar(select(Ticket.status).where(Ticket.id == ticket_id))
 
     async def get_for_update(self, ticket_id: UUID) -> Ticket | None:
         """Lock the row for the ``take``/``close`` transaction.

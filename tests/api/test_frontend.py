@@ -497,7 +497,7 @@ class TestWorkspacePages:
         reply_form = html[html.index('id="reply-form"'):]
         assert 'id="take"' in reply_form[: reply_form.index("</form>")]
         # Подсказки разделены: доступность ответа — у поля, действия — у кнопок.
-        assert "var hints = [takeHint(ticket), closeHint(ticket)]" in workspace
+        assert "var hints = [takeHint(ticket), closeHint(ticket), waitHint(ticket)]" in workspace
         assert 'el("reply-hint").textContent = replyHint' in workspace
 
     def test_mutually_exclusive_pool_flags(self) -> None:
@@ -1003,24 +1003,66 @@ class TestPrintablePhonebookPage:
         assert "helpdesk_staff_token" not in page.text
 
     def test_print_document_reuses_the_public_endpoints(self) -> None:
-        html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+        script = (ASSETS / "phonebook-print.js").read_text(encoding="utf-8")
 
-        assert 'Api.get("/phonebook/sections")' in html
-        assert '"/phonebook/page?organization=" + encodeURIComponent(key)' in html
+        assert 'Api.get("/phonebook/sections")' in script
+        assert '"/phonebook/page?organization=" + encodeURIComponent(key)' in script
 
     def test_print_columns_match_the_contract(self) -> None:
-        html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+        script = (ASSETS / "phonebook-print.js").read_text(encoding="utf-8")
 
         for column in ("ФИО", "Должность", "Адрес эл.почты", "Телефон"):
-            assert column in html, column
+            assert column in script, column
 
     def test_print_button_calls_window_print(self) -> None:
         html = (FRONTEND / "phonebook-print.html").read_text(encoding="utf-8")
+        script = (ASSETS / "phonebook-print.js").read_text(encoding="utf-8")
 
         assert 'id="print"' in html
-        assert "window.print()" in html
+        assert "window.print()" in script
 
     def test_phonebook_page_links_to_the_print_form(self) -> None:
         html = (FRONTEND / "phonebook.html").read_text(encoding="utf-8")
 
         assert 'href="/phonebook/print"' in html
+
+
+class TestCspCompatiblePages:
+    """Страницы не содержат inline-кода и внешних ресурсов.
+
+    ``script-src 'self'`` остаётся строгим. Локальный Tailwind Browser
+    генерирует CSS в inline <style>, поэтому CSP разрешает inline-стили;
+    внешних CDN страница не использует.
+    """
+
+    PAGES = sorted(FRONTEND.glob("*.html")) + sorted(WORKSPACE.glob("*.html"))
+
+    def test_page_set_is_not_empty(self) -> None:
+        assert len(self.PAGES) >= 7
+
+    def test_no_inline_scripts(self) -> None:
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            # Голый <script> без src — это inline-код, CSP его заблокирует.
+            assert "<script>" not in text, page.name
+
+    def test_no_inline_styles(self) -> None:
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            assert "<style>" not in text, page.name
+
+    def test_no_external_resources(self) -> None:
+        external = re.compile(r"""(?:src|href)\s*=\s*["']https?://""")
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            match = external.search(text)
+            assert match is None, f"{page.name}: {match.group(0) if match else ''}"
+
+    def test_scripts_and_styles_are_local(self) -> None:
+        local = re.compile(r"""(?:src|href)\s*=\s*["'](/assets/|data:)""")
+        resource = re.compile(r"""<(?:script|link)\b[^>]*>""")
+        for page in self.PAGES:
+            text = page.read_text(encoding="utf-8")
+            for tag in resource.findall(text):
+                if "src=" in tag or "href=" in tag:
+                    assert local.search(tag), f"{page.name}: {tag}"

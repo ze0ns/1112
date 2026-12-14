@@ -20,7 +20,12 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import Conflict, NotFound
-from app.core.security import MIN_PASSWORD_LENGTH, Principal, hash_password
+from app.core.security import (
+    MIN_PASSWORD_LENGTH,
+    Principal,
+    hash_password,
+    password_change_timestamp,
+)
 from app.infrastructure.db.models import User, UserRole
 from app.infrastructure.repositories.users import UserRepository, normalize_login
 from app.schemas import UserCreate, UserUpdate
@@ -60,6 +65,7 @@ class UserService:
             email=payload.email,
             role=payload.role,
             is_active=True,
+            password_changed_at=password_change_timestamp(),
         )
         async with savepoint_as_conflict(self._session, f"Логин «{login}» уже занят"):
             await self._users.add(user)
@@ -90,6 +96,7 @@ class UserService:
             user.is_active = bool(changes["is_active"])
         if changes.get("password"):
             user.hashed_password = hash_password(changes["password"])
+            user.password_changed_at = password_change_timestamp()
 
         # login не обновляется, но SAVEPOINT страхует на случай нового уникального
         # столбца: конфликт обязан стать 409, а не 500 с убитой транзакцией.
@@ -102,6 +109,7 @@ class UserService:
         user = await self.get(user_id)
         self._require_password_length(password)
         user.hashed_password = hash_password(password)
+        user.password_changed_at = password_change_timestamp()
         await self._users.save(user)
         await self._session.commit()
         return user
